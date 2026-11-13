@@ -44,4 +44,5 @@ apple-build:
 		-quiet build
 
 apple-check: apple-test apple-build
+	python3 -I scripts/check-strings.py
 	python3 -I $(GUI_REVIEW) --fail-on error apple/Sources apple/App

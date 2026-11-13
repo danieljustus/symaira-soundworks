@@ -1,0 +1,149 @@
+import Foundation
+import Testing
+
+@testable import VoiceApp
+@testable import VoiceKit
+
+/// A stand-in for `symvoice` that answers the commands the app sends: `layout` with a prepared
+/// answer, `edit pause` by writing the length into the script. It lets the state of the app be
+/// tested without a voice model.
+private struct Stage {
+    let dir: URL
+    let script: URL
+    let defaults: UserDefaults
+    let original = "Eins. Zwei.\n"
+
+    init() throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("symaira-voice-\(UUID().uuidString)")
+        script = dir.appendingPathComponent("book.voice.md")
+        let chapter = dir.appendingPathComponent("book.symvoice/chapters/001")
+        try FileManager.default.createDirectory(at: chapter, withIntermediateDirectories: true)
+        try original.write(to: script, atomically: true, encoding: .utf8)
+
+        let counts = #"{"segments":1,"ok":1,"review":0,"bad":0,"missing":0}"#
+        try """
+        {"schema":1,"sample_rate":48000,"chapter":0,"title":"Eins","samples":57600,"seconds":1.2,
+         "mix":"mix.wav","peaks":"mix.pk","peak_bucket":480,"counts":\(counts),"items":[
+          {"type":"segment","start":0,"samples":48000,"status":"ok","index":1,"kind":"text","key":"a",
+           "base_key":"a","take":0,"voice":"yan","language":"de","text":"Eins.","spoken":"Eins.",
+           "tokens":[{"text":"Eins.","word":{"start":0,"end":4},"emphasis":"none"}],
+           "span":{"start":0,"end":5},"paragraph":1,"lead":0,"trail":0},
+          {"type":"pause","start":48000,"samples":9600,"ms":200,"kind":"sentence","anchor":5}]}
+        """.write(to: chapter.appendingPathComponent("timeline.json"), atomically: true, encoding: .utf8)
+        var peaks = Data("SVPK".utf8)
+        for value in [UInt32(1), 48000, 480, 0] { withUnsafeBytes(of: value.littleEndian) { peaks.append(contentsOf: $0) } }
+        try peaks.write(to: chapter.appendingPathComponent("mix.pk"))
+
+        try """
+        {"result":"layout","render":{"script":"\(script.path)","workspace":"\(dir.path)/book.symvoice",
+         "project":{"schema":1,"title":"Buch","language":"de","seconds":1.2,"counts":\(counts),
+          "chapters":[{"index":0,"title":"Eins","dir":"chapters/001","samples":57600,"seconds":1.2,"counts":\(counts)}],
+          "voices":[{"key":"yan","description":"test"}],"warnings":[]}}}
+        """.replacingOccurrences(of: "\n", with: " ")
+            .write(to: dir.appendingPathComponent("layout.json"), atomically: true, encoding: .utf8)
+
+        let tool = dir.appendingPathComponent("symvoice")
+        try """
+        #!/bin/bash
+        here="$(cd "$(dirname "$0")" && pwd)"
+        shift
+        case "$1" in
+          layout) cat "$here/layout.json" ;;
+          edit) printf '[%s]' "$7" >> "$3"; echo '{"result":"edited","changed":true,"script":"x"}' ;;
+          doctor) echo '{"result":"doctor","ok":true,"findings":[]}' ;;
+          voice) echo '{"result":"voices","dir":"x","voices":[]}' ;;
+          *) echo "{\\"result\\":\\"error\\",\\"error\\":\\"unexpected $1\\"}"; exit 1 ;;
+        esac
+        """.write(to: tool, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+
+        let suite = "symaira-voice-tests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)!
+        defaults.set(tool.path, forKey: Preference.toolPath)
+        defaults.set(script.path, forKey: Preference.lastScript)
+    }
+
+    var text: String { (try? String(contentsOf: script, encoding: .utf8)) ?? "" }
+}
+
+/// Waits until something the app does in the background has happened.
+@MainActor
+private func eventually(_ what: String, _ condition: () -> Bool) async throws {
+    for _ in 0..<400 {
+        if condition() { return }
+        try await Task.sleep(for: .milliseconds(25))
+    }
+    Issue.record("never happened: \(what)")
+    throw CancellationError()
+}
+
+@MainActor
+@Test func anEditReachesTheScriptAndCanBeUndoneAndRedone() async throws {
+    let stage = try Stage()
+    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    let model = AppModel(defaults: stage.defaults)
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    model.undoManager = undo
+
+    model.start()
+    try await eventually("the chapter is shown") { model.chapter != nil }
+    #expect(model.info?.project.title == "Buch")
+    #expect(model.chapter?.timeline.items.count == 2)
+
+    model.select(1)
+    guard case .pause(let pause) = model.selectedItem else {
+        Issue.record("the second item is the pause")
+        return
+    }
+    #expect(pause.ms == 200)
+
+    model.setPause(afterSegment: 1, ms: 900)
+    try await eventually("the edit is written") { !model.isApplying && stage.text != stage.original }
+    #expect(stage.text == stage.original + "[900ms]")
+    #expect(model.notice == nil)
+    #expect(undo.canUndo)
+
+    undo.undo()
+    #expect(stage.text == stage.original)
+    #expect(undo.canRedo)
+    #expect(!undo.canUndo)
+
+    undo.redo()
+    #expect(stage.text == stage.original + "[900ms]")
+    #expect(undo.canUndo)
+}
+
+@MainActor
+@Test func aToolThatRefusesIsReportedInWords() async throws {
+    let stage = try Stage()
+    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    let model = AppModel(defaults: stage.defaults)
+    model.start()
+    try await eventually("the chapter is shown") { model.chapter != nil }
+
+    // The stand-in knows no `retake`.
+    model.retake(segment: 1)
+    try await eventually("the refusal is shown") { model.notice != nil }
+    #expect(model.notice == Notice(message: "unexpected retake", tone: .critical))
+    #expect(stage.text == stage.original)
+}
+
+@MainActor
+@Test func withoutTheToolNothingPretendsToWork() async throws {
+    let defaults = UserDefaults(suiteName: "symaira-voice-tests-\(UUID().uuidString)")!
+    defaults.set("/nonexistent/symvoice", forKey: Preference.toolPath)
+    let model = AppModel(defaults: defaults)
+    model.start()
+    await model.loadVoices()
+    if model.client == nil {
+        // No tool on this machine either: the page says so instead of showing an empty list.
+        guard case .failed = model.voices else {
+            Issue.record("voices should have failed")
+            return
+        }
+    } else {
+        // An installed symvoice was found in the usual places; the bad path was passed over.
+        #expect(model.client?.executable.path != "/nonexistent/symvoice")
+    }
+}

@@ -1,0 +1,116 @@
+# The speech script
+
+A speech script is a Markdown file, usually named `<title>.voice.md`. Plain prose without any
+mark is a valid script: headings become chapters, paragraphs are spoken sentence by sentence
+with the usual pauses. Marks are added only where the delivery should differ.
+
+`symvoice check <script>` shows what a script will become, with warnings for marks that the
+chosen voice cannot act on.
+
+## Head
+
+Optional, in YAML between two `---` lines. An unknown key is an error, so a typo does not
+pass silently.
+
+```yaml
+---
+title: Bezugsfertig um drei
+author: Daniel Justus
+language: de            # de (default) or en
+voice: erzaehler        # reads everything without a speaker mark
+voices:                 # names used in this script -> voices in the library
+  anna: mira
+pause:                  # the usual pauses; all optional
+  sentence: 200ms
+  paragraph: 500ms
+  heading: 1s           # after a heading
+  chapter: 1.5s         # before a chapter heading
+  scene: 1.5s           # at a scene break
+  start: 300ms          # silence at the start of a chapter
+  end: 800ms            # and at its end
+lexicon:                # how to say a word, used for speaking only
+  PMS: P M S
+speak_headings: true    # false: headings mark chapters but are not spoken
+---
+```
+
+The defaults for `sentence` (0.2 s) and `paragraph` (0.5 s) are the values approved by ear for
+German narration.
+
+## Marks
+
+### Speaker
+
+```markdown
+@anna: „Wir brauchen einen Plan.“
+```
+
+At the start of a paragraph. The name is a key of `voices` or a voice of the library. The
+speaker reads the whole paragraph; the next paragraph without a mark is read by `voice` again.
+
+### Direction
+
+```markdown
+@anna {leise, besorgt}: „Wir brauchen einen Plan.“
+Er zögerte. {schneller, aufgeregt} Dann rannte er los.
+```
+
+Free text in the language of the script, in braces. It applies from where it stands to the end
+of the paragraph. Local voices and OpenAI-compatible services take it as an instruction to the
+model; ElevenLabs takes it as an audio tag.
+
+A cloned voice normally continues its reference recording, which is closest to the original.
+With a direction it clones the timbre only, so that the direction can take effect. That can
+sound slightly different; `check` counts these sentences.
+
+### Stress
+
+```markdown
+Und zwar **heute**.     strong
+Und zwar *heute*.       light
+```
+
+Strong stress reaches the voice in the way that works for it: as a request in the instruction
+for VoxCPM2 and OpenAI-compatible services, as capitals for ElevenLabs. Light stress is kept in
+the script and shown in the app, but no current engine speaks it differently; `check` says so.
+
+### Pause
+
+```markdown
+„Wir brauchen einen Plan.“ [700ms] „Und zwar heute.“
+
+[2s]
+```
+
+`[700ms]`, `[1.5s]` or `[1,5 s]`. Between sentences it replaces the usual pause at that place.
+On a line of its own it replaces the pause between two paragraphs. Pauses are exact: they are
+silence in the mix, not something the model is asked for. Changing one costs no synthesis.
+
+### Chapters and scenes
+
+```markdown
+# Erstes Kapitel
+
+***
+```
+
+A heading starts a chapter: spoken (unless `speak_headings: false`), a chapter mark in M4A and
+M4B, a file of its own with `--split`. `***` is a scene break with a longer pause.
+
+### Audio tags
+
+```markdown
+[lacht] Das war knapp.
+```
+
+Text in brackets that is not a length is handed to voices that understand tags (ElevenLabs v3)
+and left out for all others, with a warning.
+
+## Why this format
+
+It had to be writable by hand, by a language model and by the app, and stay readable as a text.
+SSML is none of the three for prose. Speech Markdown and Fountain were the closest relatives
+([research.md](research.md)); this format keeps their best ideas (Markdown emphasis, bracketed
+pauses, a speaker at the start of a paragraph) and adds positions: every mark remembers its
+place in the file, so `symvoice edit` and the app change one pause or one stress without
+rewriting anything else.

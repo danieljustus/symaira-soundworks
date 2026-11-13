@@ -1,0 +1,806 @@
+{
+  "schema": 1,
+  "sample_rate": 48000,
+  "chapter": 0,
+  "title": "Prolog",
+  "samples": 1300800,
+  "seconds": 27.1,
+  "mix": "mix.wav",
+  "peaks": "mix.pk",
+  "peak_bucket": 480,
+  "counts": {
+    "segments": 8,
+    "ok": 8,
+    "review": 0,
+    "bad": 0,
+    "missing": 0
+  },
+  "items": [
+    {
+      "type": "pause",
+      "start": 0,
+      "samples": 14400,
+      "ms": 300,
+      "kind": "start"
+    },
+    {
+      "type": "segment",
+      "start": 14400,
+      "samples": 53760,
+      "status": "ok",
+      "index": 1,
+      "kind": "heading",
+      "key": "e0f7d88b306f173c1e791490c67e570a",
+      "base_key": "e0f7d88b306f173c1e791490c67e570a",
+      "take": 0,
+      "voice": "yan",
+      "language": "de",
+      "text": "Prolog",
+      "spoken": "Prolog",
+      "tokens": [
+        {
+          "text": "Prolog",
+          "word": {
+            "start": 177,
+            "end": 183
+          },
+          "emphasis": "none"
+        }
+      ],
+      "span": {
+        "start": 177,
+        "end": 183
+      },
+      "paragraph": 1,
+      "lead": 8020,
+      "trail": 9917,
+      "check": {
+        "heard": "Prolog",
+        "word_error": 0.0,
+        "missing": [],
+        "extra": []
+      }
+    },
+    {
+      "type": "pause",
+      "start": 68160,
+      "samples": 48000,
+      "ms": 1000,
+      "kind": "heading",
+      "anchor": 183
+    },
+    {
+      "type": "segment",
+      "start": 116160,
+      "samples": 168960,
+      "status": "ok",
+      "index": 2,
+      "kind": "text",
+      "key": "b5e0cf5f59285bb428354836d0b3567e",
+      "base_key": "b5e0cf5f59285bb428354836d0b3567e",
+      "take": 0,
+      "voice": "yan",
+      "language": "de",
+      "text": "Am Montagmorgen stand das Projekt bereits auf der Kippe.",
+      "spoken": "Am Montagmorgen stand das Projekt bereits auf der Kippe.",
+      "tokens": [
+        {
+          "text": "Am",
+          "word": {
+            "start": 185,
+            "end": 187
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Montagmorgen",
+          "word": {
+            "start": 188,
+            "end": 200
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "stand",
+          "word": {
+            "start": 201,
+            "end": 206
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "das",
+          "word": {
+            "start": 207,
+            "end": 210
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Projekt",
+          "word": {
+            "start": 211,
+            "end": 218
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "bereits",
+          "word": {
+            "start": 219,
+            "end": 226
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "auf",
+          "word": {
+            "start": 227,
+            "end": 230
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "der",
+          "word": {
+            "start": 231,
+            "end": 234
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Kippe.",
+          "word": {
+            "start": 235,
+            "end": 240
+          },
+          "emphasis": "none"
+        }
+      ],
+      "span": {
+        "start": 185,
+        "end": 241
+      },
+      "paragraph": 2,
+      "lead": 12929,
+      "trail": 1344,
+      "check": {
+        "heard": "Am Montagmorgen stand das Projekt bereits auf der Kippe.",
+        "word_error": 0.0,
+        "missing": [],
+        "extra": []
+      },
+      "pace": 0.35807175925925927
+    },
+    {
+      "type": "pause",
+      "start": 285120,
+      "samples": 9600,
+      "ms": 200,
+      "kind": "sentence",
+      "anchor": 241
+    },
+    {
+      "type": "segment",
+      "start": 294720,
+      "samples": 253440,
+      "status": "ok",
+      "index": 3,
+      "kind": "text",
+      "key": "3c9644d10f2fbc5f1d5a880a1be05344",
+      "base_key": "3c9644d10f2fbc5f1d5a880a1be05344",
+      "take": 0,
+      "voice": "yan",
+      "language": "de",
+      "text": "Niemand im Team wusste, wer eigentlich die Verantwortung trug, und genau das war das Problem.",
+      "spoken": "Niemand im Team wusste, wer eigentlich die Verantwortung trug, und genau das war das Problem.",
+      "tokens": [
+        {
+          "text": "Niemand",
+          "word": {
+            "start": 242,
+            "end": 249
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "im",
+          "word": {
+            "start": 250,
+            "end": 252
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Team",
+          "word": {
+            "start": 253,
+            "end": 257
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "wusste,",
+          "word": {
+            "start": 258,
+            "end": 264
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "wer",
+          "word": {
+            "start": 266,
+            "end": 269
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "eigentlich",
+          "word": {
+            "start": 270,
+            "end": 280
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "die",
+          "word": {
+            "start": 281,
+            "end": 284
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Verantwortung",
+          "word": {
+            "start": 285,
+            "end": 298
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "trug,",
+          "word": {
+            "start": 299,
+            "end": 303
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "und",
+          "word": {
+            "start": 305,
+            "end": 308
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "genau",
+          "word": {
+            "start": 309,
+            "end": 314
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "das",
+          "word": {
+            "start": 315,
+            "end": 318
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "war",
+          "word": {
+            "start": 319,
+            "end": 322
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "das",
+          "word": {
+            "start": 323,
+            "end": 326
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Problem.",
+          "word": {
+            "start": 327,
+            "end": 334
+          },
+          "emphasis": "none"
+        }
+      ],
+      "span": {
+        "start": 242,
+        "end": 335
+      },
+      "paragraph": 2,
+      "lead": 3576,
+      "trail": 0,
+      "check": {
+        "heard": "Niemand im Team wusste, wer eigentlich die Verantwortung trug, und genau das war das Problem.",
+        "word_error": 0.0,
+        "missing": [],
+        "extra": []
+      },
+      "pace": 0.3470333333333333
+    },
+    {
+      "type": "pause",
+      "start": 548160,
+      "samples": 24000,
+      "ms": 500,
+      "kind": "paragraph",
+      "anchor": 335
+    },
+    {
+      "type": "segment",
+      "start": 572160,
+      "samples": 138240,
+      "status": "ok",
+      "index": 4,
+      "kind": "text",
+      "key": "ae2f96a911d3f5f7cebfa5977a2429be",
+      "base_key": "ae2f96a911d3f5f7cebfa5977a2429be",
+      "take": 0,
+      "voice": "yan",
+      "language": "de",
+      "text": "Es gab ein System, das sie „das PMS“ nannten.",
+      "spoken": "Es gab ein System, das sie „das P M S“ nannten.",
+      "tokens": [
+        {
+          "text": "Es",
+          "word": {
+            "start": 337,
+            "end": 339
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "gab",
+          "word": {
+            "start": 340,
+            "end": 343
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "ein",
+          "word": {
+            "start": 344,
+            "end": 347
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "System,",
+          "word": {
+            "start": 348,
+            "end": 354
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "das",
+          "word": {
+            "start": 356,
+            "end": 359
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "sie",
+          "word": {
+            "start": 360,
+            "end": 363
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "„das",
+          "word": {
+            "start": 367,
+            "end": 370
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "PMS“",
+          "word": {
+            "start": 371,
+            "end": 374
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "nannten.",
+          "word": {
+            "start": 378,
+            "end": 385
+          },
+          "emphasis": "none"
+        }
+      ],
+      "span": {
+        "start": 337,
+        "end": 386
+      },
+      "paragraph": 3,
+      "lead": 1261,
+      "trail": 4798,
+      "check": {
+        "heard": "Es gab ein System, das Sie das PMS nannten.",
+        "word_error": 0.0,
+        "missing": [],
+        "extra": []
+      },
+      "pace": 0.30597453703703703
+    },
+    {
+      "type": "pause",
+      "start": 710400,
+      "samples": 9600,
+      "ms": 200,
+      "kind": "sentence",
+      "anchor": 386
+    },
+    {
+      "type": "segment",
+      "start": 720000,
+      "samples": 230400,
+      "status": "ok",
+      "index": 5,
+      "kind": "text",
+      "key": "c440791b41a9d8bb0d5f67d177a4e3ac",
+      "base_key": "c440791b41a9d8bb0d5f67d177a4e3ac",
+      "take": 0,
+      "voice": "yan",
+      "language": "de",
+      "text": "Es zeigte z. B. alle Termine bis zum 3. Oktober, aber niemand sah hinein.",
+      "spoken": "Es zeigte z. B. alle Termine bis zum 3. Oktober, aber niemand sah hinein.",
+      "tokens": [
+        {
+          "text": "Es",
+          "word": {
+            "start": 387,
+            "end": 389
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "zeigte",
+          "word": {
+            "start": 390,
+            "end": 396
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "z.",
+          "word": {
+            "start": 397,
+            "end": 398
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "B.",
+          "word": {
+            "start": 400,
+            "end": 401
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "alle",
+          "word": {
+            "start": 403,
+            "end": 407
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Termine",
+          "word": {
+            "start": 408,
+            "end": 415
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "bis",
+          "word": {
+            "start": 416,
+            "end": 419
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "zum",
+          "word": {
+            "start": 420,
+            "end": 423
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "3.",
+          "word": {
+            "start": 424,
+            "end": 425
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Oktober,",
+          "word": {
+            "start": 427,
+            "end": 434
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "aber",
+          "word": {
+            "start": 436,
+            "end": 440
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "niemand",
+          "word": {
+            "start": 441,
+            "end": 448
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "sah",
+          "word": {
+            "start": 449,
+            "end": 452
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "hinein.",
+          "word": {
+            "start": 453,
+            "end": 459
+          },
+          "emphasis": "none"
+        }
+      ],
+      "span": {
+        "start": 387,
+        "end": 460
+      },
+      "paragraph": 3,
+      "lead": 7239,
+      "trail": 5852,
+      "check": {
+        "heard": "Es zeigte ZB alle Termine bis zum dritten Oktober, aber niemand sah hinein.",
+        "word_error": 0.0,
+        "missing": [],
+        "extra": []
+      },
+      "pace": 0.3233764880952381
+    },
+    {
+      "type": "pause",
+      "start": 950400,
+      "samples": 24000,
+      "ms": 500,
+      "kind": "paragraph",
+      "anchor": 460
+    },
+    {
+      "type": "segment",
+      "start": 974400,
+      "samples": 92160,
+      "status": "ok",
+      "index": 6,
+      "kind": "text",
+      "key": "cfe1a1b67b21ca5d24885d3629fc4680",
+      "base_key": "cfe1a1b67b21ca5d24885d3629fc4680",
+      "take": 0,
+      "voice": "anna",
+      "style": "leise, besorgt",
+      "instruct": "leise, besorgt",
+      "language": "de",
+      "text": "„Wir brauchen einen Plan.“",
+      "spoken": "„Wir brauchen einen Plan.“",
+      "tokens": [
+        {
+          "text": "„Wir",
+          "word": {
+            "start": 489,
+            "end": 492
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "brauchen",
+          "word": {
+            "start": 493,
+            "end": 501
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "einen",
+          "word": {
+            "start": 502,
+            "end": 507
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Plan.“",
+          "word": {
+            "start": 508,
+            "end": 512
+          },
+          "emphasis": "none"
+        }
+      ],
+      "span": {
+        "start": 486,
+        "end": 516
+      },
+      "paragraph": 4,
+      "lead": 3118,
+      "trail": 8679,
+      "check": {
+        "heard": "Wir brauchen einen Plan!",
+        "word_error": 0.0,
+        "missing": [],
+        "extra": []
+      }
+    },
+    {
+      "type": "pause",
+      "start": 1066560,
+      "samples": 33600,
+      "ms": 700,
+      "kind": "explicit",
+      "mark": {
+        "start": 517,
+        "end": 524
+      },
+      "anchor": 516
+    },
+    {
+      "type": "segment",
+      "start": 1100160,
+      "samples": 92160,
+      "status": "ok",
+      "index": 7,
+      "kind": "text",
+      "key": "cca4f12479ebb0f97a562d726cceecd4",
+      "base_key": "cca4f12479ebb0f97a562d726cceecd4",
+      "take": 0,
+      "voice": "anna",
+      "style": "leise, besorgt",
+      "instruct": "leise, besorgt; betone das Wort „heute“ deutlich",
+      "language": "de",
+      "text": "„Und zwar heute.“",
+      "spoken": "„Und zwar heute.“",
+      "tokens": [
+        {
+          "text": "„Und",
+          "word": {
+            "start": 528,
+            "end": 531
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "zwar",
+          "word": {
+            "start": 532,
+            "end": 536
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "heute.“",
+          "word": {
+            "start": 539,
+            "end": 544
+          },
+          "emphasis": "strong"
+        }
+      ],
+      "span": {
+        "start": 525,
+        "end": 550
+      },
+      "paragraph": 4,
+      "lead": 1482,
+      "trail": 10069,
+      "check": {
+        "heard": "Und zwar heute.",
+        "word_error": 0.0,
+        "missing": [],
+        "extra": []
+      }
+    },
+    {
+      "type": "pause",
+      "start": 1192320,
+      "samples": 24000,
+      "ms": 500,
+      "kind": "paragraph",
+      "anchor": 550
+    },
+    {
+      "type": "segment",
+      "start": 1216320,
+      "samples": 46080,
+      "status": "ok",
+      "index": 8,
+      "kind": "text",
+      "key": "26c9f0a579e4b8e1b2183031d39e1c2a",
+      "base_key": "26c9f0a579e4b8e1b2183031d39e1c2a",
+      "take": 0,
+      "voice": "yan",
+      "language": "de",
+      "text": "Sie hatte recht.",
+      "spoken": "Sie hatte recht.",
+      "tokens": [
+        {
+          "text": "Sie",
+          "word": {
+            "start": 552,
+            "end": 555
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "hatte",
+          "word": {
+            "start": 556,
+            "end": 561
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "recht.",
+          "word": {
+            "start": 562,
+            "end": 567
+          },
+          "emphasis": "none"
+        }
+      ],
+      "span": {
+        "start": 552,
+        "end": 568
+      },
+      "paragraph": 5,
+      "lead": 1934,
+      "trail": 4067,
+      "check": {
+        "heard": "Sie hatte recht.",
+        "word_error": 0.0,
+        "missing": [],
+        "extra": []
+      }
+    },
+    {
+      "type": "pause",
+      "start": 1262400,
+      "samples": 38400,
+      "ms": 800,
+      "kind": "end"
+    }
+  ]
+}
