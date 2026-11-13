@@ -6,8 +6,9 @@ outside the repository under `Dev/evidence/symaira-voice/research-2026-11-13/`.
 ## Starting point
 
 An audiobook script (`hoerbuch.py`) called the `speech` command once per sentence. The model
-was loaded again for every call: about one minute per sentence on a busy machine, days for a
-book of 7,400 sentences. The settings that sounded right (one call per sentence, 0.2 s after a
+was loaded again for every call: the prologue of the book, 232 sentences and 16.9 minutes of
+audio, took 82 minutes (its log, 13 November 2026), which makes days for the 7,400 sentences
+of the whole book. The settings that sounded right (one call per sentence, 0.2 s after a
 sentence, 0.5 s after a paragraph) are the defaults here.
 
 ## Existing tools
@@ -71,7 +72,7 @@ for local voices and to say in the app that the result depends on the model.
 
 | Measurement | Result |
 | --- | --- |
-| `speech` command, model loaded per sentence (starting point, busy machine) | about 60 s per sentence |
+| `speech` command, model loaded per sentence (starting point): prologue, 232 sentences | 82 min, 21 s per sentence |
 | Worker with the model kept loaded, demo script, 13 sentences, 41 s of audio | 2.7 to 15.7 s per sentence, median 5.1 s; 104 s in all with listening back |
 | The same after changing one sentence | 8.6 s |
 | Changing one pause in the demo chapter (edit and layout, no synthesis) | 0.5 s |

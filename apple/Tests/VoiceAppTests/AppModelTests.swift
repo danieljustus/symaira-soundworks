@@ -17,7 +17,9 @@ private struct Stage {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("symaira-voice-\(UUID().uuidString)")
         script = dir.appendingPathComponent("book.voice.md")
         let chapter = dir.appendingPathComponent("book.symvoice/chapters/001")
+        let second = dir.appendingPathComponent("book.symvoice/chapters/002")
         try FileManager.default.createDirectory(at: chapter, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
         try original.write(to: script, atomically: true, encoding: .utf8)
 
         let counts = #"{"segments":1,"ok":1,"review":0,"bad":0,"missing":0}"#
@@ -33,11 +35,21 @@ private struct Stage {
         var peaks = Data("SVPK".utf8)
         for value in [UInt32(1), 48000, 480, 0] { withUnsafeBytes(of: value.littleEndian) { peaks.append(contentsOf: $0) } }
         try peaks.write(to: chapter.appendingPathComponent("mix.pk"))
+        try peaks.write(to: second.appendingPathComponent("mix.pk"))
+        try """
+        {"schema":1,"sample_rate":48000,"chapter":1,"title":"Zwei","samples":48000,"seconds":1.0,
+         "mix":"mix.wav","peaks":"mix.pk","peak_bucket":480,"counts":\(counts),"items":[
+          {"type":"segment","start":0,"samples":48000,"status":"ok","index":2,"kind":"text","key":"b",
+           "base_key":"b","take":0,"voice":"yan","language":"de","text":"Zwei.","spoken":"Zwei.",
+           "tokens":[{"text":"Zwei.","word":{"start":6,"end":10},"emphasis":"none"}],
+           "span":{"start":6,"end":11},"paragraph":2,"lead":0,"trail":0}]}
+        """.write(to: second.appendingPathComponent("timeline.json"), atomically: true, encoding: .utf8)
 
         try """
         {"result":"layout","render":{"script":"\(script.path)","workspace":"\(dir.path)/book.symvoice",
          "project":{"schema":1,"title":"Buch","language":"de","seconds":1.2,"counts":\(counts),
-          "chapters":[{"index":0,"title":"Eins","dir":"chapters/001","samples":57600,"seconds":1.2,"counts":\(counts)}],
+          "chapters":[{"index":0,"title":"Eins","dir":"chapters/001","samples":57600,"seconds":1.2,"counts":\(counts)},
+           {"index":1,"title":"Zwei","dir":"chapters/002","samples":48000,"seconds":1.0,"counts":\(counts)}],
           "voices":[{"key":"yan","description":"test"}],"warnings":[]}}}
         """.replacingOccurrences(of: "\n", with: " ")
             .write(to: dir.appendingPathComponent("layout.json"), atomically: true, encoding: .utf8)
@@ -112,6 +124,29 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
     undo.redo()
     #expect(stage.text == stage.original + "[900ms]")
     #expect(undo.canUndo)
+}
+
+@MainActor
+@Test func anotherChapterIsReadFromItsOwnFiles() async throws {
+    let stage = try Stage()
+    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    let model = AppModel(defaults: stage.defaults)
+    model.start()
+    try await eventually("the chapter is shown") { model.chapter != nil }
+    #expect(model.chapter?.timeline.title == "Eins")
+    model.select(1)
+
+    model.selectChapter(1)
+    #expect(model.chapterIndex == 1)
+    #expect(model.chapter?.timeline.title == "Zwei")
+    #expect(model.chapter?.timeline.items.count == 1)
+    // A selection belongs to its chapter.
+    #expect(model.selection == nil)
+
+    // A chapter that does not exist changes nothing.
+    model.selectChapter(7)
+    #expect(model.chapterIndex == 1)
+    #expect(model.chapter?.timeline.title == "Zwei")
 }
 
 @MainActor
