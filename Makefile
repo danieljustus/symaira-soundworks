@@ -4,7 +4,7 @@ BUILDS := /Volumes/1TB_NVMe_SN850X/Dev/Symaira_Dev/builds/symaira-voice
 ENGINE_OUT := $(BUILDS)/engine/.build/out/Products/Release
 PREFIX ?= $(HOME)/.local
 
-.PHONY: build test lint fmt check engine install apple-test apple-build apple-check
+.PHONY: build test lint fmt check engine install apple-test apple-build apple-check apple-install
 
 build:
 	$(DEV) cargo build --workspace
@@ -46,3 +46,20 @@ apple-build:
 apple-check: apple-test apple-build
 	python3 -I scripts/check-strings.py
 	python3 -I $(GUI_REVIEW) --fail-on error apple/Sources apple/App
+
+# The app in release configuration, copied to $(APP_DIR). It finds symvoice in ~/.local/bin,
+# so run `make install` as well.
+APP_DIR ?= /Applications
+APP_NAME := Symaira Voice.app
+
+apple-install:
+	cd apple && xcodegen generate --quiet
+	$(DEV) xcodebuild -project apple/SymairaVoice.xcodeproj -scheme SymairaVoice -configuration Release \
+		-derivedDataPath $(APPLE_BUILDS)/DerivedData -clonedSourcePackagesDirPath $(APPLE_BUILDS)/SourcePackages \
+		-quiet build
+	mkdir -p "$(APP_DIR)"
+	rm -rf "$(APP_DIR)/$(APP_NAME).new"
+	ditto "$(APPLE_BUILDS)/DerivedData/Build/Products/Release/$(APP_NAME)" "$(APP_DIR)/$(APP_NAME).new"
+	rm -rf "$(APP_DIR)/$(APP_NAME)"
+	mv "$(APP_DIR)/$(APP_NAME).new" "$(APP_DIR)/$(APP_NAME)"
+	@echo "installed $(APP_DIR)/$(APP_NAME)"

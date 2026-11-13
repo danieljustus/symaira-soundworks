@@ -92,7 +92,7 @@ Every command prints JSON with `--json`. The app uses exactly these commands.
 ## The app
 
 ```sh
-make apple-build   # builds Symaira Voice.app
+make apple-install   # builds Symaira Voice.app and copies it to /Applications
 ```
 
 **Studio** shows a chapter as a track: the waveform, every pause with its length, and the words
