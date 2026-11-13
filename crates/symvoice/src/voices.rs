@@ -168,15 +168,15 @@ fn add(args: &AddArgs, json: bool) -> CliResult<()> {
             &json!({"result": "voice_added", "name": name, "dir": dir, "seconds": length, "ref_text": ref_text, "notes": notes}),
         );
     } else {
-        println!(
+        out!(
             "voice '{name}' added ({length:.1} s reference): {}",
             dir.display()
         );
-        println!("reference text: {ref_text}");
+        out!("reference text: {ref_text}");
         for note in &notes {
-            println!("note: {note}");
+            out!("note: {note}");
         }
-        println!("Try it: symvoice speak \"Guten Tag, das ist ein Test.\" --voice {name} --play");
+        out!("Try it: symvoice speak \"Guten Tag, das ist ein Test.\" --voice {name} --play");
     }
     Ok(())
 }
@@ -203,8 +203,8 @@ fn list(json: bool) -> CliResult<()> {
         return Ok(());
     }
     if rows.is_empty() {
-        println!("No voices yet in {}.", dir.display());
-        println!(
+        out!("No voices yet in {}.", dir.display());
+        out!(
             "Add one: symvoice voice add <name> --ref recording.wav   or   --design \"warm, ruhig\""
         );
         return Ok(());
@@ -215,7 +215,7 @@ fn list(json: bool) -> CliResult<()> {
         } else {
             ""
         };
-        println!(
+        out!(
             "{name}{mark}: {state}, {}",
             def.language.as_deref().unwrap_or("de")
         );
@@ -230,7 +230,7 @@ fn show(name: &str, json: bool) -> CliResult<()> {
             &json!({"result": "voice", "name": name.to_lowercase(), "dir": dir, "voice": def}),
         );
     } else {
-        println!("{}", dir.display());
+        out!("{}", dir.display());
         print!(
             "{}",
             toml::to_string_pretty(&def).map_err(|e| other(e.to_string()))?
@@ -247,7 +247,7 @@ fn remove(name: &str, json: bool) -> CliResult<()> {
     if json {
         print_json(&json!({"result": "voice_removed", "name": name}));
     } else {
-        println!("voice '{name}' removed");
+        out!("voice '{name}' removed");
     }
     Ok(())
 }

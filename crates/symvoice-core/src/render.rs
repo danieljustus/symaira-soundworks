@@ -462,6 +462,63 @@ fn produce(
     Ok(best.meta)
 }
 
+/// The stored meta data of a clip, with its transcript judged again: the rules
+/// of comparison may have improved since the clip was made, the recording has
+/// not changed.
+fn stored(segment: &Segment, ws: &Workspace) -> Option<ClipMeta> {
+    let mut meta = ws.read_meta(&segment.key)?;
+    if let Some(check) = &meta.check {
+        meta.check = Some(judge(segment, &check.heard));
+    }
+    Some(meta)
+}
+
+/// A rendered segment that is worth a second listen.
+#[derive(Clone, Debug, Serialize)]
+pub struct Finding {
+    pub index: usize,
+    pub status: Status,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check: Option<Check>,
+    /// Seconds of speech per word, and what is usual for the voice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pace: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usual_pace: Option<f64>,
+}
+
+/// The rendered segments of a plan that a render would mark for review, by
+/// the same rules. Reads only: nothing is synthesised or written.
+#[must_use]
+pub fn findings(plan: &Plan, ws: &Workspace) -> Vec<Finding> {
+    let mut seen: Vec<(&Segment, ClipMeta)> = Vec::new();
+    let mut paces: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    for segment in plan.segments() {
+        if !ws.clip(&segment.key).is_file() {
+            continue;
+        }
+        if let Some(meta) = stored(segment, ws) {
+            if let Some(pace) = meta.pace() {
+                paces.entry(segment.voice.clone()).or_default().push(pace);
+            }
+            seen.push((segment, meta));
+        }
+    }
+    seen.into_iter()
+        .filter_map(|(segment, meta)| {
+            let usual = paces.get(&segment.voice).and_then(|values| median(values));
+            let status = status_of(&meta, usual);
+            (status != Status::Ok).then(|| Finding {
+                index: segment.index,
+                status,
+                pace: meta.pace(),
+                usual_pace: usual,
+                check: meta.check,
+            })
+        })
+        .collect()
+}
+
 /// Reads the meta data of an existing clip, rebuilding it when the side file
 /// is gone.
 fn existing(segment: &Segment, ws: &Workspace) -> Result<Option<ClipMeta>> {
@@ -469,12 +526,7 @@ fn existing(segment: &Segment, ws: &Workspace) -> Result<Option<ClipMeta>> {
     if !path.is_file() {
         return Ok(None);
     }
-    if let Some(mut meta) = ws.read_meta(&segment.key) {
-        // Judge the stored transcript again: the rules of comparison may have
-        // improved since the clip was made, the recording has not changed.
-        if let Some(check) = &meta.check {
-            meta.check = Some(judge(segment, &check.heard));
-        }
+    if let Some(meta) = stored(segment, ws) {
         return Ok(Some(meta));
     }
     let (samples, rate) = audio::read_wav(&path)?;

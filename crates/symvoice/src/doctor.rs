@@ -234,12 +234,12 @@ pub fn run(json: bool) -> CliResult<()> {
                 "warn" => "warn",
                 _ => "FAIL",
             };
-            println!("{mark}  {:<16} {}", f.name, f.detail);
+            out!("{mark}  {:<16} {}", f.name, f.detail);
             if let Some(hint) = &f.hint {
-                println!("      {hint}");
+                out!("      {hint}");
             }
         }
-        println!(
+        out!(
             "{}",
             if failed == 0 {
                 "Ready."

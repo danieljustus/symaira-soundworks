@@ -22,6 +22,17 @@ use symvoice_core::synth::Studio;
 use symvoice_core::voice::{self, VoiceBook, VoiceDef};
 use symvoice_core::{Error, edit, import};
 
+/// `println!` that ends the program quietly when nobody reads any more
+/// (`symvoice check book.voice.md | head`) instead of panicking.
+macro_rules! out {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        if writeln!(std::io::stdout(), $($arg)*).is_err() {
+            std::process::exit(0);
+        }
+    }};
+}
+
 mod doctor;
 mod voices;
 
@@ -47,7 +58,7 @@ enum Command {
     /// Turn a script into audio: synthesise, check, export
     Render(RenderArgs),
     /// Lay out what is already rendered, without synthesising anything
-    Layout(ScriptArgs),
+    Layout(LayoutArgs),
     /// Read a script and show what it will become
     Check(ScriptArgs),
     /// Export rendered chapters again, e.g. in another format
@@ -80,6 +91,15 @@ struct ScriptArgs {
     /// Workspace directory (default: <script name>.symvoice next to the script)
     #[arg(long)]
     work: Option<PathBuf>,
+}
+
+#[derive(Args, Clone)]
+struct LayoutArgs {
+    #[command(flatten)]
+    script: ScriptArgs,
+    /// Chapters to lay out, e.g. 1,3-5 (default: all)
+    #[arg(long)]
+    chapters: Option<String>,
 }
 
 #[derive(Args, Clone)]
@@ -388,7 +408,7 @@ fn clock(seconds: f64) -> String {
 }
 
 fn print_json(value: &Value) {
-    println!("{value}");
+    out!("{value}");
 }
 
 fn status_word(status: Status) -> &'static str {
@@ -485,13 +505,13 @@ fn do_export(
         print_json(&json!({"result": "exported", "export": exported}));
     } else {
         for file in &exported.files {
-            println!("wrote {}", file.display());
+            out!("wrote {}", file.display());
         }
         if let Some(chapters) = &exported.chapters_json {
-            println!("wrote {} (podcast chapters)", chapters.display());
+            out!("wrote {} (podcast chapters)", chapters.display());
         }
         for note in &exported.notes {
-            println!("note: {note}");
+            out!("note: {note}");
         }
     }
     Ok(())
@@ -528,9 +548,9 @@ fn render_cmd(args: &RenderArgs, json: bool) -> CliResult<()> {
     if json {
         print_json(&json!({"result": "rendered", "render": project_json(&loaded, &project)}));
     } else {
-        println!("{}", summary(&project));
+        out!("{}", summary(&project));
         if project.counts.review + project.counts.bad > 0 {
-            println!(
+            out!(
                 "Listen to the marked segments, then `symvoice retake` or edit them. `symvoice check` lists them."
             );
         }
@@ -546,7 +566,7 @@ fn render_cmd(args: &RenderArgs, json: bool) -> CliResult<()> {
         .sum();
     if missing > 0 {
         if !json {
-            println!("No file written: {missing} segment(s) have no audio yet.");
+            out!("No file written: {missing} segment(s) have no audio yet.");
         }
         return Ok(());
     }
@@ -568,9 +588,7 @@ fn run_render(loaded: &Loaded, options: &RenderOptions, json: bool) -> CliResult
                 to_synthesise,
                 chapters,
             } => {
-                println!(
-                    "{segments} segments in {chapters} chapter(s), {to_synthesise} to synthesise"
-                );
+                out!("{segments} segments in {chapters} chapter(s), {to_synthesise} to synthesise");
             }
             Event::Clip {
                 done,
@@ -589,7 +607,7 @@ fn run_render(loaded: &Loaded, options: &RenderOptions, json: bool) -> CliResult
                 } else {
                     String::new()
                 };
-                println!(
+                out!(
                     "[{done}/{of}] {:>6} {:>4.1}s audio in {:>4.1}s{again}  {}  (about {} left)",
                     status_word(*status),
                     seconds,
@@ -605,7 +623,7 @@ fn run_render(loaded: &Loaded, options: &RenderOptions, json: bool) -> CliResult
                 seconds,
                 ..
             } => {
-                println!("chapter {} \"{}\": {}", index + 1, title, clock(*seconds));
+                out!("chapter {} \"{}\": {}", index + 1, title, clock(*seconds));
             }
         }
     };
@@ -630,9 +648,10 @@ impl symvoice_core::synth::Synth for NoStudio {
     }
 }
 
-fn layout(loaded: &Loaded) -> CliResult<Project> {
+fn layout(loaded: &Loaded, chapters: Option<Vec<usize>>) -> CliResult<Project> {
     let options = RenderOptions {
         synth: false,
+        chapters,
         ..RenderOptions::default()
     };
     render::render(
@@ -644,14 +663,19 @@ fn layout(loaded: &Loaded) -> CliResult<Project> {
     )
 }
 
-fn layout_cmd(args: &ScriptArgs, json: bool) -> CliResult<()> {
-    let loaded = load(args)?;
-    let project = layout(&loaded)?;
+fn layout_cmd(args: &LayoutArgs, json: bool) -> CliResult<()> {
+    let loaded = load(&args.script)?;
+    let chapters = args
+        .chapters
+        .as_deref()
+        .map(|t| chapter_list(t, loaded.plan.chapters.len()))
+        .transpose()?;
+    let project = layout(&loaded, chapters)?;
     if json {
         print_json(&json!({"result": "layout", "render": project_json(&loaded, &project)}));
     } else {
-        println!("{}", summary(&project));
-        println!("workspace: {}", loaded.ws.root().display());
+        out!("{}", summary(&project));
+        out!("workspace: {}", loaded.ws.root().display());
     }
     Ok(())
 }
@@ -674,12 +698,13 @@ fn check_cmd(args: &ScriptArgs, json: bool) -> CliResult<()> {
             "voices": plan.voices.values().map(|v| json!({"key": v.key, "description": v.describe()})).collect::<Vec<_>>(),
             "warnings": plan.warnings,
             "rendered": plan.segments().filter(|s| existing(&s.key)).count(),
+            "findings": render::findings(plan, &loaded.ws),
         }));
         return Ok(());
     }
     let segments = plan.segments().count();
     let characters: usize = plan.segments().map(|s| s.spoken.chars().count()).sum();
-    println!(
+    out!(
         "{}: {} chapter(s), {} segments, {} characters, language {}",
         plan.title.as_deref().unwrap_or("(untitled)"),
         plan.chapters.len(),
@@ -689,7 +714,7 @@ fn check_cmd(args: &ScriptArgs, json: bool) -> CliResult<()> {
     );
     for voice in plan.voices.values() {
         let used = plan.segments().filter(|s| s.voice == voice.key).count();
-        println!(
+        out!(
             "  voice {}: {} ({} segments)",
             voice.key,
             voice.describe(),
@@ -699,41 +724,50 @@ fn check_cmd(args: &ScriptArgs, json: bool) -> CliResult<()> {
     for chapter in &plan.chapters {
         let total = chapter.segments().count();
         let done = chapter.segments().filter(|s| existing(&s.key)).count();
-        println!(
+        out!(
             "  {:>3}. {}  ({done}/{total} rendered)",
             chapter.index + 1,
             chapter.title
         );
     }
-    // Segments with a finding from an earlier render.
-    let mut findings = 0;
-    for segment in plan.segments() {
-        let Ok(text) = std::fs::read_to_string(loaded.ws.clip_meta(&segment.key)) else {
-            continue;
-        };
-        let Ok(meta) = serde_json::from_str::<render::ClipMeta>(&text) else {
-            continue;
-        };
-        if let Some(check) = meta.check.filter(|c| c.errors() > 0) {
-            findings += 1;
-            println!(
-                "  segment {}: heard \"{}\"",
-                segment.index,
-                shorten(&check.heard, 70)
-            );
-            if !check.missing.is_empty() {
-                println!("      not heard: {}", check.missing.join(" "));
+    // What an earlier render left to listen to again.
+    let findings = render::findings(plan, &loaded.ws);
+    for finding in &findings {
+        let check = finding.check.as_ref().filter(|c| c.errors() > 0);
+        match (finding.status, check) {
+            (_, Some(check)) => {
+                out!(
+                    "  segment {}: heard \"{}\"",
+                    finding.index,
+                    shorten(&check.heard, 70)
+                );
+                if !check.missing.is_empty() {
+                    out!("      not heard: {}", check.missing.join(" "));
+                }
+                if !check.extra.is_empty() {
+                    out!("      heard instead: {}", check.extra.join(" "));
+                }
             }
-            if !check.extra.is_empty() {
-                println!("      heard instead: {}", check.extra.join(" "));
+            (render::Status::Bad, None) => {
+                out!("  segment {}: no speech in the clip", finding.index);
             }
+            (_, None) => match (finding.pace, finding.usual_pace) {
+                (Some(pace), Some(usual)) => out!(
+                    "  segment {}: unusual pace, {pace:.2} s per word instead of about {usual:.2}",
+                    finding.index
+                ),
+                _ => out!("  segment {}: worth a second listen", finding.index),
+            },
         }
     }
-    if findings > 0 {
-        println!("{findings} segment(s) differ from their text.");
+    if !findings.is_empty() {
+        out!(
+            "{} segment(s) to listen to again (symvoice retake <script> <segment>).",
+            findings.len()
+        );
     }
     for warning in &plan.warnings {
-        println!("warning: {}", warning_text(warning));
+        out!("warning: {}", warning_text(warning));
     }
     Ok(())
 }
@@ -746,7 +780,7 @@ fn export_cmd(args: &ExportCmd, json: bool) -> CliResult<()> {
         .map(|t| chapter_list(t, loaded.plan.chapters.len()))
         .transpose()?;
     // Lay out again, so the export always matches the script as it is now.
-    let project = layout(&loaded)?;
+    let project = layout(&loaded, None)?;
     do_export(&loaded, &project, &args.output, chapters, json)
 }
 
@@ -806,7 +840,7 @@ fn speak_cmd(args: &SpeakArgs, json: bool) -> CliResult<()> {
         if json {
             print_json(&json!({"result": "spoken", "export": exported, "counts": project.counts}));
         } else {
-            println!("wrote {} ({})", out.display(), summary(&project));
+            out!("wrote {} ({})", out.display(), summary(&project));
         }
         Ok(())
     })();
@@ -861,13 +895,13 @@ fn import_cmd(args: &ImportArgs, json: bool) -> CliResult<()> {
             "paragraphs": paragraphs, "headings": headings, "note": imported.note,
         }));
     } else {
-        println!(
+        out!(
             "wrote {} ({paragraphs} paragraphs, {headings} headings, language {})",
             out.display(),
             imported.language
         );
-        println!("note: {}", imported.note);
-        println!(
+        out!("note: {}", imported.note);
+        out!(
             "Read it through, then: symvoice render \"{}\"",
             out.display()
         );
@@ -931,17 +965,17 @@ fn prepare_cmd(args: &PrepareArgs, json: bool) -> CliResult<()> {
         print_json(&json!({"result": "prepared", "script": out, "passes": passes}));
     } else {
         for (name, outcome) in &reports {
-            println!(
+            out!(
                 "{name}: {} of {} paragraphs changed, {} kept because the model changed the wording",
                 outcome.changed,
                 outcome.paragraphs,
                 outcome.rejected.len()
             );
             for rejected in &outcome.rejected {
-                println!("  line {}: {}", rejected.line, rejected.reason);
+                out!("  line {}: {}", rejected.line, rejected.reason);
             }
         }
-        println!("wrote {}", out.display());
+        out!("wrote {}", out.display());
     }
     Ok(())
 }
@@ -1002,9 +1036,9 @@ fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
             &json!({"result": "edited", "script": absolute(&loaded.path), "changed": changed}),
         );
     } else if changed {
-        println!("changed {}", loaded.path.display());
+        out!("changed {}", loaded.path.display());
     } else {
-        println!("nothing to change");
+        out!("nothing to change");
     }
     Ok(())
 }
@@ -1036,7 +1070,7 @@ fn retake_cmd(args: &RetakeArgs, json: bool) -> CliResult<()> {
     if json {
         print_json(&json!({"result": "retake", "segment": segment.index, "take": take}));
     } else {
-        println!(
+        out!(
             "segment {} now uses take {}. Run `symvoice render` to record it.",
             segment.index,
             take + 1
@@ -1063,7 +1097,7 @@ fn align_cmd(args: &SegmentArgs, json: bool) -> CliResult<()> {
         print_json(&json!({"result": "aligned", "segment": segment.index, "words": words}));
     } else {
         for word in &words {
-            println!("{:>7.2} {:>7.2}  {}", word.start, word.end, word.text);
+            out!("{:>7.2} {:>7.2}  {}", word.start, word.end, word.text);
         }
     }
     Ok(())
@@ -1079,7 +1113,7 @@ fn version_cmd(json: bool) -> CliResult<()> {
         info.write(std::io::stdout())
             .map_err(|e| other(e.to_string()))
     } else {
-        println!("symvoice {}", info.version);
+        out!("symvoice {}", info.version);
         Ok(())
     }
 }
