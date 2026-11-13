@@ -107,6 +107,9 @@ public struct SegmentItem: Decodable, Sendable, Equatable, Identifiable {
     public var lead: Int
     public var trail: Int
     public var check: Check?
+    /// Set when the pace is unusual for the voice: 0.5 is half as slow again, -0.3 is 30 %
+    /// faster.
+    public var paceOff: Double?
 
     public var id: Int { index }
     public var isHeading: Bool { kind == "heading" }

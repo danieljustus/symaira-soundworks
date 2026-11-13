@@ -11,6 +11,26 @@
         }
       }
     },
+    "%d %% faster than this voice usually reads.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d %% schneller, als diese Stimme sonst liest."
+          }
+        }
+      }
+    },
+    "%d %% slower than this voice usually reads.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d %% langsamer, als diese Stimme sonst liest."
+          }
+        }
+      }
+    },
     "%d chapters": {
       "localizations": {
         "de": {
@@ -797,6 +817,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Optional"
+          }
+        }
+      }
+    },
+    "Pace": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tempo"
           }
         }
       }

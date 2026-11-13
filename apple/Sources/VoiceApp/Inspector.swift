@@ -146,6 +146,17 @@ private struct SegmentInspector: View {
                     .foregroundStyle(SymairaTokens.ink2)
             }
         }
+
+        if let off = segment.paceOff {
+            SymairaFormDivider()
+            SectionLabel(L("Pace"))
+            let percent = Int((abs(off) * 100).rounded())
+            Text(off > 0
+                ? L("%d %% slower than this voice usually reads.", percent)
+                : L("%d %% faster than this voice usually reads.", percent))
+                .symairaText(.body)
+                .foregroundStyle(SymairaTokens.ink2)
+        }
     }
 
     private func playSentence() {

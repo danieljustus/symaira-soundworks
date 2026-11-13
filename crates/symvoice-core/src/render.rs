@@ -172,12 +172,17 @@ fn status_of(meta: &ClipMeta, usual_pace: Option<f64>) -> Status {
             return Status::Review;
         }
     }
-    if let (Some(pace), Some(usual)) = (meta.pace(), usual_pace)
-        && (pace - usual).abs() / usual > PACE_TOLERANCE
-    {
+    if pace_off(meta, usual_pace).is_some() {
         return Status::Review;
     }
     Status::Ok
+}
+
+/// How far a clip is from the usual pace of its voice, when that is far enough
+/// to be worth a look: 0.5 is half as slow again, -0.3 is 30 % faster.
+fn pace_off(meta: &ClipMeta, usual_pace: Option<f64>) -> Option<f64> {
+    let off = meta.pace()? / usual_pace? - 1.0;
+    (off.abs() > PACE_TOLERANCE).then_some(off)
 }
 
 fn median(values: &[f64]) -> Option<f64> {
@@ -206,6 +211,10 @@ pub enum TimelineItem {
         /// Seconds of speech per letter.
         #[serde(skip_serializing_if = "Option::is_none")]
         pace: Option<f64>,
+        /// Set when the pace is unusual for the voice: 0.5 is half as slow
+        /// again, -0.3 is 30 % faster.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pace_off: Option<f64>,
     },
     Pause {
         start: u64,
@@ -618,7 +627,8 @@ fn assemble(
                         (meta.lead, meta.trail, &samples)
                     };
                     mix.clip(used)?;
-                    let status = status_of(meta, usual.get(&segment.voice).copied());
+                    let usual_pace = usual.get(&segment.voice).copied();
+                    let status = status_of(meta, usual_pace);
                     counts.add(status);
                     items.push(TimelineItem::Segment {
                         start,
@@ -629,6 +639,7 @@ fn assemble(
                         trail,
                         check: meta.check.clone(),
                         pace: meta.pace(),
+                        pace_off: pace_off(meta, usual_pace),
                     });
                 } else {
                     // Room for the missing clip, so everything after it keeps a plausible position.
@@ -645,6 +656,7 @@ fn assemble(
                         trail: 0,
                         check: None,
                         pace: None,
+                        pace_off: None,
                     });
                 }
             }
