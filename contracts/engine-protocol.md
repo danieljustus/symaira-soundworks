@@ -25,10 +25,10 @@ Every request has `op` and may have `id`. The reply repeats both and carries
 
 | `op` | Fields | Reply |
 |---|---|---|
-| `hello` | none | `protocol`, `worker_version`, `engines`, `ops` |
+| `hello` | none | `protocol`, `worker_version`, `engines`, `ops`, `listeners` |
 | `load` | `engine`, `model_id`, `offline` | `load_ms`, `model_id` |
 | `synth` | see below | `out`, `sample_rate`, `samples`, `audio_seconds`, `synth_ms` |
-| `transcribe` | `audio` (absolute path), `language`, `offline` | `text`, `audio_seconds`, `listen_ms` |
+| `transcribe` | `audio` (absolute path), `language`, `offline`, `listener` | `text`, `audio_seconds`, `listen_ms` |
 | `align` | `audio`, `text`, `language`, `offline` | `words`: list of `text`, `start`, `end` in seconds |
 | `unload` | none | |
 | `shutdown` | none | the worker exits after the reply |

@@ -254,13 +254,17 @@ impl EngineClient {
         Ok(reply.get("synth_ms").and_then(Value::as_u64).unwrap_or(0))
     }
 
+    /// What a listener hears in a clip. `listener` is one of the worker's
+    /// `listeners`; they are different models and make different mistakes.
+    ///
     /// # Errors
     /// Returns the worker's error.
-    pub fn transcribe(&mut self, wav: &Path, language: &str) -> Result<String> {
+    pub fn transcribe(&mut self, wav: &Path, language: &str, listener: &str) -> Result<String> {
         let reply = self.call(json!({
             "op": "transcribe",
             "audio": absolute(wav)?,
             "language": engine_language(language),
+            "listener": listener,
             "offline": true,
         }))?;
         Ok(reply

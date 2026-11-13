@@ -24,8 +24,8 @@ use crate::synth::{Synth, SynthRequest};
 use crate::verify::{self, Check};
 use crate::{Error, Result, SAMPLE_RATE, SCHEMA_VERSION, ms_to_samples, samples_to_seconds};
 
-/// A sentence is only judged by its pace when it has at least this many words.
-const PACE_MIN_WORDS: usize = 6;
+/// A sentence is only judged by its pace when it has at least this many letters.
+const PACE_MIN_LETTERS: usize = 30;
 /// Deviation from the usual pace of a voice that makes a clip worth a look.
 const PACE_TOLERANCE: f64 = 0.35;
 /// Share of wrong words above which a clip counts as broken.
@@ -138,12 +138,13 @@ pub struct ClipMeta {
 }
 
 impl ClipMeta {
-    /// Seconds of speech per word, when the clip is long enough to judge.
+    /// Seconds of speech per letter, when the clip is long enough to judge.
     #[must_use]
     pub fn pace(&self) -> Option<f64> {
         let speech = self.samples.saturating_sub(self.lead + self.trail);
-        (self.words >= PACE_MIN_WORDS && speech > 0)
-            .then(|| samples_to_seconds(speech) / self.words as f64)
+        let letters = verify::letters(&self.text);
+        (letters >= PACE_MIN_LETTERS && speech > 0)
+            .then(|| samples_to_seconds(speech) / letters as f64)
     }
 }
 
@@ -202,7 +203,7 @@ pub enum TimelineItem {
         trail: u64,
         #[serde(skip_serializing_if = "Option::is_none")]
         check: Option<Check>,
-        /// Seconds of speech per word.
+        /// Seconds of speech per letter.
         #[serde(skip_serializing_if = "Option::is_none")]
         pace: Option<f64>,
     },
@@ -368,6 +369,30 @@ fn judge(segment: &Segment, heard: &str) -> Check {
     }
 }
 
+/// The verdict of two listeners: `heard` is the transcript closer to the text,
+/// `other` the second one.
+fn verdict(first: Check, second: Check) -> Check {
+    let (mut best, rest) = if second.errors() < first.errors() {
+        (second, first)
+    } else {
+        (first, second)
+    };
+    best.other = Some(rest.heard);
+    best
+}
+
+/// Asks the second listener about a clip the first one did not hear as written.
+fn second_opinion(segment: &Segment, first: Check, studio: &mut dyn Synth, wav: &Path) -> Check {
+    if first.errors() == 0 || first.other.is_some() {
+        return first;
+    }
+    match studio.second_opinion(wav, &segment.language) {
+        Ok(Some(heard)) => verdict(first, judge(segment, &heard)),
+        // No second listener, or one that fails, changes nothing.
+        _ => first,
+    }
+}
+
 /// Synthesises one segment, with retries, and stores the best attempt.
 fn produce(
     segment: &Segment,
@@ -423,7 +448,8 @@ fn produce(
         if options.verify && lead < samples.len() {
             // A listener that fails is not a reason to lose the clip.
             if let Ok(Some(heard)) = studio.transcribe(&path, &segment.language) {
-                meta.check = Some(judge(segment, &heard));
+                let first = judge(segment, &heard);
+                meta.check = Some(second_opinion(segment, first, studio, &path));
             }
         }
         let status = status_of(&meta, usual_pace);
@@ -468,7 +494,11 @@ fn produce(
 fn stored(segment: &Segment, ws: &Workspace) -> Option<ClipMeta> {
     let mut meta = ws.read_meta(&segment.key)?;
     if let Some(check) = &meta.check {
-        meta.check = Some(judge(segment, &check.heard));
+        let first = judge(segment, &check.heard);
+        meta.check = Some(match &check.other {
+            Some(other) => verdict(first, judge(segment, other)),
+            None => first,
+        });
     }
     Some(meta)
 }
@@ -480,7 +510,7 @@ pub struct Finding {
     pub status: Status,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<Check>,
-    /// Seconds of speech per word, and what is usual for the voice.
+    /// Seconds of speech per letter, and what is usual for the voice.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pace: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -672,7 +702,21 @@ pub fn render(
             continue;
         }
         match existing(segment, ws)? {
-            Some(meta) => {
+            Some(mut meta) => {
+                // A clip from before there was a second listener gets its
+                // second opinion now. The recording is not touched.
+                if options.synth
+                    && options.verify
+                    && let Some(first) = meta.check.take()
+                {
+                    let asked = first.errors() > 0 && first.other.is_none();
+                    let check = second_opinion(segment, first, studio, &ws.clip(&segment.key));
+                    let answered = asked && check.other.is_some();
+                    meta.check = Some(check);
+                    if answered {
+                        write_json(&ws.clip_meta(&segment.key), &meta)?;
+                    }
+                }
                 if let Some(pace) = meta.pace() {
                     paces.entry(segment.voice.clone()).or_default().push(pace);
                 }
@@ -848,6 +892,9 @@ pub(crate) mod tests {
     pub(crate) struct Tone {
         pub calls: Vec<String>,
         pub wrong_first: usize,
+        /// What the second listener hears in every clip, and how often it was asked.
+        pub second: Option<String>,
+        pub second_asked: usize,
         heard: BTreeMap<PathBuf, String>,
     }
 
@@ -856,6 +903,8 @@ pub(crate) mod tests {
             Self {
                 calls: Vec::new(),
                 wrong_first: 0,
+                second: None,
+                second_asked: 0,
                 heard: BTreeMap::new(),
             }
         }
@@ -882,6 +931,11 @@ pub(crate) mod tests {
 
         fn transcribe(&mut self, wav: &Path, _language: &str) -> Result<Option<String>> {
             Ok(self.heard.get(wav).cloned())
+        }
+
+        fn second_opinion(&mut self, _wav: &Path, _language: &str) -> Result<Option<String>> {
+            self.second_asked += 1;
+            Ok(self.second.clone())
         }
     }
 
@@ -1019,6 +1073,65 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(tone.calls.len(), 3);
         assert_eq!(project.counts.bad, 1);
+    }
+
+    #[test]
+    fn a_second_listener_settles_what_the_first_misheard() {
+        const TEXT: &str = "Ein einzelner Satz zum Prüfen.";
+        // The first listener is wrong every time, the second hears the text:
+        // one attempt is enough, and the clip is fine.
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, plan, ws) = fixture(tmp.path(), TEXT);
+        let mut tone = Tone::new();
+        tone.wrong_first = 9;
+        tone.second = Some(TEXT.to_owned());
+        let project = render(
+            &plan,
+            &ws,
+            &mut tone,
+            &RenderOptions::default(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(tone.calls.len(), 1);
+        assert_eq!(tone.second_asked, 1);
+        assert_eq!(project.counts.ok, 1);
+        let key = &plan.segments().next().unwrap().key;
+        let check = ws.read_meta(key).unwrap().check.unwrap();
+        assert_eq!(check.heard, TEXT);
+        assert_eq!(check.other.as_deref(), Some("Etwas ganz anderes"));
+
+        // A clip from before there was a second listener is asked about once,
+        // on the next render, without being synthesised again.
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, plan, ws) = fixture(tmp.path(), TEXT);
+        let mut tone = Tone::new();
+        tone.wrong_first = 9;
+        let project = render(
+            &plan,
+            &ws,
+            &mut tone,
+            &RenderOptions::default(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!((tone.calls.len(), project.counts.bad), (3, 1));
+        tone.second = Some(TEXT.to_owned());
+        tone.second_asked = 0;
+        for _ in 0..2 {
+            let project = render(
+                &plan,
+                &ws,
+                &mut tone,
+                &RenderOptions::default(),
+                &mut |_| {},
+            )
+            .unwrap();
+            assert_eq!((tone.calls.len(), project.counts.ok), (3, 1));
+        }
+        assert_eq!(tone.second_asked, 1);
+        // Laying out asks nobody.
+        assert!(findings(&plan, &ws).is_empty());
     }
 
     #[test]

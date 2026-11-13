@@ -35,6 +35,16 @@ pub trait Synth {
     fn transcribe(&mut self, _wav: &Path, _language: &str) -> Result<Option<String>> {
         Ok(None)
     }
+
+    /// What a second, different listener hears, or `None` without one. Asked
+    /// only about clips the first listener does not hear as written: one
+    /// listener alone misspells names and mishears rare words.
+    ///
+    /// # Errors
+    /// Returns an error when the second listener is available but failed.
+    fn second_opinion(&mut self, _wav: &Path, _language: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
 }
 
 /// The real thing: local voices go to the worker, provider voices over HTTP.
@@ -114,6 +124,10 @@ impl Synth for Studio {
     }
 
     fn transcribe(&mut self, wav: &Path, language: &str) -> Result<Option<String>> {
-        self.ear()?.transcribe(wav, language).map(Some)
+        self.ear()?.transcribe(wav, language, "qwen3").map(Some)
+    }
+
+    fn second_opinion(&mut self, wav: &Path, language: &str) -> Result<Option<String>> {
+        self.ear()?.transcribe(wav, language, "parakeet").map(Some)
     }
 }

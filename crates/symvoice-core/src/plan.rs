@@ -332,7 +332,41 @@ fn spoken(para: &Paragraph, start: usize, end: usize, voice: &Voice, meta: &Meta
         out.push_str(&tag);
     }
     flush(&mut out, end, &mut pos);
-    clean(&apply_lexicon(&out, &meta.lexicon))
+    let out = clean(&apply_lexicon(&out, &meta.lexicon));
+    match voice.backend {
+        Backend::Local(_) => unbracket(&out),
+        Backend::Provider(_) => out,
+    }
+}
+
+/// Round brackets become commas. The local engine takes round brackets for a
+/// direction to the voice and tends to skip their words: "das hineinkommt
+/// (Input), in etwas" lost the word in two renderings of the same sentence and
+/// kept it with commas.
+fn unbracket(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.chars().peekable();
+    while let Some(c) = rest.next() {
+        match c {
+            '(' => {
+                let before = out.trim_end().chars().next_back();
+                out.truncate(out.trim_end().len());
+                match before {
+                    None => {}
+                    Some(c) if c.is_alphanumeric() => out.push_str(", "),
+                    Some(_) => out.push(' '),
+                }
+            }
+            ')' => {
+                // Before punctuation and at the end the bracket just goes.
+                if rest.peek().is_some_and(|next| next.is_whitespace()) {
+                    out.push(',');
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 fn hash(parts: &[&str]) -> String {
@@ -942,6 +976,28 @@ mod tests {
                 "<End 800>"
             ]
         );
+    }
+
+    #[test]
+    fn brackets_are_spoken_as_commas() {
+        for (written, spoken) in [
+            (
+                "etwas, das hineinkommt (Input), in etwas, das herauskommt (Output).",
+                "etwas, das hineinkommt, Input, in etwas, das herauskommt, Output.",
+            ),
+            (
+                "Um drei (15 Uhr) war alles fertig.",
+                "Um drei, 15 Uhr, war alles fertig.",
+            ),
+            ("(Leise) Sie ging.", "Leise, Sie ging."),
+            (
+                "Sie ging, (leise) wie immer.",
+                "Sie ging, leise, wie immer.",
+            ),
+            ("Ohne Klammern.", "Ohne Klammern."),
+        ] {
+            assert_eq!(unbracket(written), spoken);
+        }
     }
 
     #[test]

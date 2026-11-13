@@ -109,7 +109,7 @@ fn add(args: &AddArgs, json: bool) -> CliResult<()> {
         drop(engine);
         // Listening runs in its own worker; see `Studio` for the reason.
         if let Ok(heard) =
-            crate::engine(&config).and_then(|mut ear| ear.transcribe(&target, language))
+            crate::engine(&config).and_then(|mut ear| ear.transcribe(&target, language, "qwen3"))
         {
             let check = symvoice_core::verify::compare(&sample, &heard);
             if check.errors() > 0 {
@@ -132,7 +132,7 @@ fn add(args: &AddArgs, json: bool) -> CliResult<()> {
             (Some(text), _) => text.clone(),
             (None, Some(file)) => std::fs::read_to_string(file).map_err(|e| Error::io(file, e))?,
             (None, None) => {
-                let heard = crate::engine(&config)?.transcribe(&target, language)?;
+                let heard = crate::engine(&config)?.transcribe(&target, language, "qwen3")?;
                 notes.push("the text of the recording was transcribed automatically; correct it in voice.toml if a word is wrong".to_owned());
                 heard
             }

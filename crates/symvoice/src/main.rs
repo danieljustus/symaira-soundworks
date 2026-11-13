@@ -753,8 +753,10 @@ fn check_cmd(args: &ScriptArgs, json: bool) -> CliResult<()> {
             }
             (_, None) => match (finding.pace, finding.usual_pace) {
                 (Some(pace), Some(usual)) => out!(
-                    "  segment {}: unusual pace, {pace:.2} s per word instead of about {usual:.2}",
-                    finding.index
+                    "  segment {}: unusual pace, {:.0} % {} than this voice usually reads",
+                    finding.index,
+                    (pace / usual - 1.0).abs() * 100.0,
+                    if pace > usual { "slower" } else { "faster" }
                 ),
                 _ => out!("  segment {}: worth a second listen", finding.index),
             },
@@ -762,7 +764,7 @@ fn check_cmd(args: &ScriptArgs, json: bool) -> CliResult<()> {
     }
     if !findings.is_empty() {
         out!(
-            "{} segment(s) to listen to again (symvoice retake <script> <segment>).",
+            "{} segment(s) to listen to again (symvoice retake <script> --segment <number>).",
             findings.len()
         );
     }

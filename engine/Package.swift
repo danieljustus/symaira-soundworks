@@ -20,6 +20,7 @@ let package = Package(
             dependencies: [
                 .product(name: "VoxCPM2TTS", package: "speech-swift"),
                 .product(name: "Qwen3ASR", package: "speech-swift"),
+                .product(name: "ParakeetASR", package: "speech-swift"),
                 .product(name: "AudioCommon", package: "speech-swift"),
             ]
         ),

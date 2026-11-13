@@ -74,13 +74,65 @@ for local voices and to say in the app that the result depends on the model.
 | --- | --- |
 | `speech` command, model loaded per sentence (starting point): prologue, 232 sentences | 82 min, 21 s per sentence |
 | Worker with the model kept loaded, demo script, 13 sentences, 41 s of audio | 2.7 to 15.7 s per sentence, median 5.1 s; 104 s in all with listening back |
+| Worker with the model kept loaded: the prologue, 232 sentences, 16.7 min of audio | 41 min with listening back, 10.6 s per sentence; 52 sentences were spoken two or three times |
 | The same after changing one sentence | 8.6 s |
 | Changing one pause in the demo chapter (edit and layout, no synthesis) | 0.5 s |
 | `prepare` with a local model through Ollama, one paragraph | 1.4 to 3.5 s |
 | Speaking and listening models in one process | 188 s for a sentence, instead of 5 to 16 s; hence two processes |
 
-MacBook Pro M4 Pro, other work running at the same time. At the median a book of 7,400
-sentences would take about ten and a half hours; that is a projection, not a measurement.
+MacBook Pro M4 Pro, other work running at the same time. At the pace of the prologue a book of
+7,400 sentences would take about 22 hours; that is a projection, not a measurement. When the
+machine ran out of memory (swap nearly full), single sentences took minutes: 205 s for 8.8 s of
+audio, where the usual is about 1.7 s per second of audio.
+
+## Does the prologue sound like the approved sample?
+
+The sample ("B2": four sentences, spoken through the `speech` command) and the same four
+sentences from the prologue, compared with a speaker model (WeSpeaker, cosine similarity) and
+by length:
+
+| Compared with the sample | Similarity, sentence by sentence | Length of the four sentences |
+| --- | --- | --- |
+| the sample itself | 1.0 | 28.0 s |
+| the prologue from the `speech` command (the same way the sample was made) | 0.89, 0.95, 0.96, 0.83 | 26.9 s |
+| the prologue from the worker | 0.85, 0.96, 0.96, 0.82 | 28.3 s |
+| different sentences inside the sample | 0.78 to 0.93 | |
+| another voice | about 0 | |
+
+The worker is as close to the sample as the old way of making it. A model can say that it is
+the same voice at the same pace; whether it sounds right is for a listener to say.
+
+## Checking by listening
+
+Every clip is transcribed and compared with its text. What the first run of the prologue
+marked, and what was behind it:
+
+| | Sentences of 232 |
+| --- | --- |
+| marked in the first run (one listener, spelling compared, pace per word) | 35 |
+| of these: the listener wrote a spoken word its own way ("Aylin" as "Eileen", "Lohmar" as "Loma", "bezugsfertige" as "bezugsfähige") | 25 |
+| of these: long words, not slow speech ("Digitalisierungsexpertin oder Digitalisierungsexperte") | 7 |
+| of these: really wrong (words in round brackets skipped; "Rudi ist ..." spoken as something else) | 2 |
+| of these: unusually slow, for a listener to decide | 1 |
+
+What changed because of it:
+
+- Words are compared by how they sound in German, not by how they are spelled.
+- A second, different listener (Parakeet) is asked about every clip the first one (Qwen3-ASR)
+  does not hear as written. On the 232 clips the first marked 10 and the second 23 for wrong
+  words, and only 2 were marked by both: the two that were really wrong. The second listener
+  took 22 s for all 232 clips.
+- The pace is measured per letter instead of per word. The spread around the usual pace of
+  the voice fell from 20 % to 12 %.
+- Round brackets go to the local engine as commas.
+
+After that, and with the two wrong sentences spoken again, 3 of 232 sentences are marked, all
+for their pace; two of them are short sentences the old rule did not judge at all. One
+accepted sentence stays uncertain: "Rot hieß: Problem." was heard as "Hottis Problem" by
+three listeners, which sounds alike and passes.
+
+The script made with the `speech` command had no such check: in its prologue "Rudi ist ..."
+is followed by words that are not in the text, and the bracketed words are missing as well.
 
 ## Shared Symaira code
 

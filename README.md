@@ -20,7 +20,8 @@ symvoice doctor  # says what is in place and what is missing
 ```
 
 Needs Rust (see `rust-toolchain.toml`), Xcode and, for chapter marks, MP3 and M4B, FFmpeg.
-The models are downloaded on first use (about 6 GB: voice 4.6, listener 0.7, aligner 0.9).
+The models are downloaded on first use (about 7 GB: voice 4.6, two listeners 0.7 and 0.6,
+aligner 0.9).
 
 ## Quick start
 

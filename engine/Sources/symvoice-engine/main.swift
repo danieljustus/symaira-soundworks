@@ -1,5 +1,6 @@
 import AudioCommon
 import Foundation
+import ParakeetASR
 import Qwen3ASR
 import VoxCPM2TTS
 
@@ -8,7 +9,7 @@ import VoxCPM2TTS
 // strictly in order; the model instance is not safe for concurrent calls.
 
 let protocolVersion = 1
-let workerVersion = "0.2.0"
+let workerVersion = "0.3.0"
 
 // The model libraries may print progress to stdout. The protocol needs stdout
 // clean, so the original stdout moves to a private descriptor and fd 1 is pointed
@@ -43,6 +44,8 @@ final class Worker {
     private var voxcpm2ModelId: String?
     // The listener and the aligner are small and load on first use.
     private var listener: Qwen3ASRModel?
+    // A second, different listener for clips the first one does not hear as written.
+    private var secondListener: ParakeetASRModel?
     private var aligner: Qwen3ForcedAligner?
     // Reference clips repeat for every sentence of a voice; decode each file once.
     private var references: [String: [Float]] = [:]
@@ -63,6 +66,7 @@ final class Worker {
                     "features": ["zero_shot", "voice_design", "clone", "ultimate_clone", "style_instruct", "seed"],
                 ] as [String: Any]]
                 reply["ops"] = ["hello", "load", "synth", "transcribe", "align", "unload", "shutdown"]
+                reply["listeners"] = ["qwen3", "parakeet"]
             case "load":
                 let started = Date()
                 try await load(request)
@@ -80,6 +84,8 @@ final class Worker {
                 voxcpm2ModelId = nil
                 listener?.unload()
                 listener = nil
+                secondListener?.unload()
+                secondListener = nil
                 aligner = nil
                 references.removeAll()
             case "shutdown":
@@ -147,15 +153,37 @@ final class Worker {
 
     private func transcribe(_ request: [String: Any]) async throws -> [String: Any] {
         let samples = try audio(request)
-        if listener == nil {
-            let offline = request["offline"] as? Bool ?? false
-            let modelId = request["model_id"] as? String ?? Qwen3ASRModel.defaultModelId
-            log("loading \(modelId) (offline: \(offline))")
-            listener = try await Qwen3ASRModel.fromPretrained(modelId: modelId, offlineMode: offline)
+        let offline = request["offline"] as? Bool ?? false
+        let which = request["listener"] as? String ?? "qwen3"
+        let started: Date
+        let text: String
+        switch which {
+        case "qwen3":
+            if listener == nil {
+                let modelId = request["model_id"] as? String ?? Qwen3ASRModel.defaultModelId
+                log("loading \(modelId) (offline: \(offline))")
+                listener = try await Qwen3ASRModel.fromPretrained(modelId: modelId, offlineMode: offline)
+            }
+            guard let model = listener else { throw EngineError("listener not loaded") }
+            started = Date()
+            text = model.transcribe(audio: samples, sampleRate: 16000, language: languageName(request))
+        case "parakeet":
+            if secondListener == nil {
+                log("loading \(ParakeetASRModel.defaultModelId) (offline: \(offline))")
+                secondListener = try await ParakeetASRModel.fromPretrained(offlineMode: offline)
+            }
+            guard let model = secondListener else { throw EngineError("listener not loaded") }
+            // Parakeet takes ISO codes and guesses the language without one.
+            let code: String? = switch (request["language"] as? String ?? "").lowercased() {
+            case "german": "de"
+            case "english": "en"
+            default: nil
+            }
+            started = Date()
+            text = try model.transcribeAudio(samples, sampleRate: 16000, language: code)
+        default:
+            throw EngineError("unknown listener: \(which)")
         }
-        guard let model = listener else { throw EngineError("listener not loaded") }
-        let started = Date()
-        let text = model.transcribe(audio: samples, sampleRate: 16000, language: languageName(request))
         return [
             "text": text,
             "audio_seconds": Double(samples.count) / 16000,
