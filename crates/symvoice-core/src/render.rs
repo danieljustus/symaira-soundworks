@@ -1,0 +1,998 @@
+//! Rendering: synthesise what is missing, check it, lay out the timeline.
+//!
+//! A workspace is a directory next to the script (`<name>.symvoice/`):
+//!
+//! ```text
+//! clips/<key>.wav      one immutable clip per segment, with <key>.json beside it
+//! chapters/001/        mix.wav, mix.pk (peaks) and timeline.json per chapter
+//! project.json         overview of all chapters
+//! takes.json           which take of a segment is in use
+//! ```
+//!
+//! Deleting the workspace loses nothing but computing time.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::audio::{self, MixWriter};
+use crate::plan::{Chapter, Item, Pause, Plan, Segment, Takes, uses_prompt};
+use crate::script::Warning;
+use crate::synth::{Synth, SynthRequest};
+use crate::verify::{self, Check};
+use crate::{Error, Result, SAMPLE_RATE, SCHEMA_VERSION, ms_to_samples, samples_to_seconds};
+
+/// A sentence is only judged by its pace when it has at least this many words.
+const PACE_MIN_WORDS: usize = 6;
+/// Deviation from the usual pace of a voice that makes a clip worth a look.
+const PACE_TOLERANCE: f64 = 0.35;
+/// Share of wrong words above which a clip counts as broken.
+const BAD_WORD_ERROR: f64 = 0.34;
+
+#[derive(Clone, Debug)]
+pub struct Workspace {
+    root: PathBuf,
+}
+
+impl Workspace {
+    /// The workspace that belongs to a script: `buch.voice.md` gets `buch.symvoice/`.
+    #[must_use]
+    pub fn for_script(script: &Path) -> Self {
+        let name = script
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("script");
+        let stem = [".voice.md", ".md", ".markdown", ".txt"]
+            .iter()
+            .find_map(|ext| name.strip_suffix(ext))
+            .unwrap_or(name);
+        Self {
+            root: script.with_file_name(format!("{stem}.symvoice")),
+        }
+    }
+
+    #[must_use]
+    pub fn at(root: &Path) -> Self {
+        Self {
+            root: root.to_owned(),
+        }
+    }
+
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    #[must_use]
+    pub fn clip(&self, key: &str) -> PathBuf {
+        self.root.join("clips").join(format!("{key}.wav"))
+    }
+
+    #[must_use]
+    pub fn clip_meta(&self, key: &str) -> PathBuf {
+        self.root.join("clips").join(format!("{key}.json"))
+    }
+
+    #[must_use]
+    pub fn chapter_dir(&self, index: usize) -> PathBuf {
+        self.root.join("chapters").join(format!("{:03}", index + 1))
+    }
+
+    #[must_use]
+    pub fn engine_log(&self) -> PathBuf {
+        self.root.join("engine.log")
+    }
+
+    /// # Errors
+    /// Returns an error when the takes file exists but is invalid.
+    pub fn takes(&self) -> Result<Takes> {
+        let path = self.root.join("takes.json");
+        match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text)
+                .map_err(|e| Error::Other(format!("{}: {e}", path.display()))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Takes::new()),
+            Err(e) => Err(Error::io(&path, e)),
+        }
+    }
+
+    /// # Errors
+    /// Returns an error when the file cannot be written.
+    pub fn save_takes(&self, takes: &Takes) -> Result<()> {
+        write_json(&self.root.join("takes.json"), takes)
+    }
+
+    fn read_meta(&self, key: &str) -> Option<ClipMeta> {
+        let text = std::fs::read_to_string(self.clip_meta(key)).ok()?;
+        serde_json::from_str(&text).ok()
+    }
+}
+
+fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
+    }
+    let mut text = serde_json::to_string_pretty(value).map_err(|e| Error::Other(e.to_string()))?;
+    text.push('\n');
+    let partial = path.with_extension("json.partial");
+    std::fs::write(&partial, text).map_err(|e| Error::io(&partial, e))?;
+    std::fs::rename(&partial, path).map_err(|e| Error::io(path, e))
+}
+
+/// What is known about a clip besides its samples.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ClipMeta {
+    pub key: String,
+    pub text: String,
+    pub voice: String,
+    pub samples: u64,
+    /// Silent samples at the start and at the end.
+    pub lead: u64,
+    pub trail: u64,
+    pub words: usize,
+    pub synth_ms: u64,
+    pub attempts: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<Check>,
+}
+
+impl ClipMeta {
+    /// Seconds of speech per word, when the clip is long enough to judge.
+    #[must_use]
+    pub fn pace(&self) -> Option<f64> {
+        let speech = self.samples.saturating_sub(self.lead + self.trail);
+        (self.words >= PACE_MIN_WORDS && speech > 0)
+            .then(|| samples_to_seconds(speech) / self.words as f64)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Ok,
+    /// Worth listening to: a word differs or the pace is unusual.
+    Review,
+    /// Clearly not the text.
+    Bad,
+    /// Not synthesised yet.
+    Missing,
+}
+
+fn status_of(meta: &ClipMeta, usual_pace: Option<f64>) -> Status {
+    if meta.samples <= meta.lead + meta.trail {
+        return Status::Bad;
+    }
+    if let Some(check) = &meta.check {
+        if check.word_error > BAD_WORD_ERROR {
+            return Status::Bad;
+        }
+        if check.errors() > 0 {
+            return Status::Review;
+        }
+    }
+    if let (Some(pace), Some(usual)) = (meta.pace(), usual_pace)
+        && (pace - usual).abs() / usual > PACE_TOLERANCE
+    {
+        return Status::Review;
+    }
+    Status::Ok
+}
+
+fn median(values: &[f64]) -> Option<f64> {
+    if values.len() < 10 {
+        return None;
+    }
+    let mut recent: Vec<f64> = values.iter().rev().take(200).copied().collect();
+    recent.sort_by(f64::total_cmp);
+    Some(recent[recent.len() / 2])
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum TimelineItem {
+    Segment {
+        start: u64,
+        samples: u64,
+        status: Status,
+        #[serde(flatten)]
+        segment: Box<Segment>,
+        /// Silence inside the clip before and after the speech, in samples.
+        lead: u64,
+        trail: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        check: Option<Check>,
+        /// Seconds of speech per word.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pace: Option<f64>,
+    },
+    Pause {
+        start: u64,
+        samples: u64,
+        #[serde(flatten)]
+        pause: Pause,
+    },
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Counts {
+    pub segments: usize,
+    pub ok: usize,
+    pub review: usize,
+    pub bad: usize,
+    pub missing: usize,
+}
+
+impl Counts {
+    fn add(&mut self, status: Status) {
+        self.segments += 1;
+        match status {
+            Status::Ok => self.ok += 1,
+            Status::Review => self.review += 1,
+            Status::Bad => self.bad += 1,
+            Status::Missing => self.missing += 1,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Timeline {
+    pub schema: u32,
+    pub sample_rate: u32,
+    pub chapter: usize,
+    pub title: String,
+    pub samples: u64,
+    pub seconds: f64,
+    /// File names relative to the chapter directory.
+    pub mix: String,
+    pub peaks: String,
+    pub peak_bucket: u32,
+    pub counts: Counts,
+    pub items: Vec<TimelineItem>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChapterInfo {
+    pub index: usize,
+    pub title: String,
+    /// Directory relative to the workspace.
+    pub dir: String,
+    pub samples: u64,
+    pub seconds: f64,
+    pub counts: Counts,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct VoiceInfo {
+    pub key: String,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Project {
+    pub schema: u32,
+    pub title: Option<String>,
+    pub author: Option<String>,
+    pub language: String,
+    pub seconds: f64,
+    pub counts: Counts,
+    pub chapters: Vec<ChapterInfo>,
+    pub voices: Vec<VoiceInfo>,
+    pub warnings: Vec<Warning>,
+}
+
+#[derive(Clone, Debug)]
+pub struct RenderOptions {
+    /// Synthesise missing clips. Off: only lay out what exists.
+    pub synth: bool,
+    /// Listen to every new clip and compare it with its text.
+    pub verify: bool,
+    /// Extra attempts for a clip that does not match its text.
+    pub retries: u32,
+    /// Chapters to work on (zero based). `None`: all.
+    pub chapters: Option<Vec<usize>>,
+    /// Stop after this many new clips. For previews.
+    pub limit: Option<usize>,
+}
+
+impl Default for RenderOptions {
+    fn default() -> Self {
+        Self {
+            synth: true,
+            verify: true,
+            retries: 2,
+            chapters: None,
+            limit: None,
+        }
+    }
+}
+
+/// Progress, one JSON object per line when printed.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "event", rename_all = "lowercase")]
+pub enum Event {
+    Start {
+        segments: usize,
+        to_synthesise: usize,
+        chapters: usize,
+    },
+    Clip {
+        index: usize,
+        done: usize,
+        of: usize,
+        seconds: f64,
+        synth_ms: u64,
+        attempts: u32,
+        status: Status,
+        text: String,
+    },
+    Failed {
+        index: usize,
+        message: String,
+    },
+    Chapter {
+        index: usize,
+        title: String,
+        seconds: f64,
+        mix: String,
+    },
+}
+
+fn seed(key: &str, attempt: u32) -> u64 {
+    let digest = Sha256::digest(format!("{key}/{attempt}").as_bytes());
+    u64::from(u32::from_le_bytes([
+        digest[0], digest[1], digest[2], digest[3],
+    ]))
+}
+
+fn word_count(text: &str) -> usize {
+    verify::words(text).len().max(1)
+}
+
+struct Attempt {
+    path: PathBuf,
+    meta: ClipMeta,
+    /// Lower is better: wrong words first, then distance from the usual pace.
+    score: (usize, u64),
+}
+
+/// Compares what was heard with the segment, as written and as handed to the
+/// engine (a lexicon entry can make the two differ), and keeps the better match.
+fn judge(segment: &Segment, heard: &str) -> Check {
+    let by_text = verify::compare(&segment.text, heard);
+    let by_spoken = verify::compare(&segment.spoken, heard);
+    if by_spoken.errors() < by_text.errors() {
+        by_spoken
+    } else {
+        by_text
+    }
+}
+
+/// Synthesises one segment, with retries, and stores the best attempt.
+fn produce(
+    segment: &Segment,
+    plan: &Plan,
+    ws: &Workspace,
+    studio: &mut dyn Synth,
+    options: &RenderOptions,
+    usual_pace: Option<f64>,
+) -> Result<ClipMeta> {
+    let voice = plan
+        .voices
+        .get(&segment.voice)
+        .ok_or_else(|| Error::Other(format!("voice '{}' is not resolved", segment.voice)))?;
+    let target = ws.clip(&segment.key);
+    let dir = target.parent().expect("clip has a directory");
+    std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
+    let mut best: Option<Attempt> = None;
+    let mut last_error = None;
+    let mut attempts = 0;
+    for attempt in 0..=options.retries {
+        attempts = attempt + 1;
+        let path = dir.join(format!("{}.try{attempt}.wav", segment.key));
+        let request = SynthRequest {
+            voice,
+            text: &segment.spoken,
+            language: &segment.language,
+            style: segment.instruct.as_deref(),
+            prompt: uses_prompt(voice, segment.instruct.as_deref()),
+            seed: seed(&segment.key, attempt),
+            out: &path,
+        };
+        let synth_ms = match studio.synth(&request) {
+            Ok(ms) => ms,
+            Err(e) => {
+                last_error = Some(e);
+                continue;
+            }
+        };
+        let samples = audio::normalize_clip(&path)?;
+        let (lead, trail) = audio::edges(&samples);
+        let mut meta = ClipMeta {
+            key: segment.key.clone(),
+            text: segment.text.clone(),
+            voice: segment.voice.clone(),
+            samples: samples.len() as u64,
+            lead: lead as u64,
+            trail: trail as u64,
+            words: word_count(&segment.text),
+            synth_ms,
+            attempts,
+            check: None,
+        };
+        if options.verify && lead < samples.len() {
+            // A listener that fails is not a reason to lose the clip.
+            if let Ok(Some(heard)) = studio.transcribe(&path, &segment.language) {
+                meta.check = Some(judge(segment, &heard));
+            }
+        }
+        let status = status_of(&meta, usual_pace);
+        let errors = match (&meta.check, status) {
+            (_, Status::Bad) if meta.check.is_none() => usize::MAX,
+            (Some(check), _) => check.errors(),
+            (None, _) => 0,
+        };
+        let off_pace = match (meta.pace(), usual_pace) {
+            (Some(pace), Some(usual)) => ((pace - usual).abs() / usual * 1000.0) as u64,
+            _ => 0,
+        };
+        let candidate = Attempt {
+            path,
+            meta,
+            score: (errors, off_pace),
+        };
+        let better = best.as_ref().is_none_or(|b| candidate.score < b.score);
+        if better {
+            if let Some(old) = best.replace(candidate) {
+                let _ = std::fs::remove_file(old.path);
+            }
+        } else {
+            let _ = std::fs::remove_file(&candidate.path);
+        }
+        if status == Status::Ok {
+            break;
+        }
+    }
+    let Some(mut best) = best else {
+        return Err(last_error.unwrap_or_else(|| Error::Other("no audio produced".to_owned())));
+    };
+    best.meta.attempts = attempts;
+    std::fs::rename(&best.path, &target).map_err(|e| Error::io(&target, e))?;
+    write_json(&ws.clip_meta(&segment.key), &best.meta)?;
+    Ok(best.meta)
+}
+
+/// Reads the meta data of an existing clip, rebuilding it when the side file
+/// is gone.
+fn existing(segment: &Segment, ws: &Workspace) -> Result<Option<ClipMeta>> {
+    let path = ws.clip(&segment.key);
+    if !path.is_file() {
+        return Ok(None);
+    }
+    if let Some(mut meta) = ws.read_meta(&segment.key) {
+        // Judge the stored transcript again: the rules of comparison may have
+        // improved since the clip was made, the recording has not changed.
+        if let Some(check) = &meta.check {
+            meta.check = Some(judge(segment, &check.heard));
+        }
+        return Ok(Some(meta));
+    }
+    let (samples, rate) = audio::read_wav(&path)?;
+    if rate != SAMPLE_RATE {
+        return Err(Error::Audio {
+            path,
+            message: format!("clip has {rate} Hz, expected {SAMPLE_RATE}"),
+        });
+    }
+    let (lead, trail) = audio::edges(&samples);
+    let meta = ClipMeta {
+        key: segment.key.clone(),
+        text: segment.text.clone(),
+        voice: segment.voice.clone(),
+        samples: samples.len() as u64,
+        lead: lead as u64,
+        trail: trail as u64,
+        words: word_count(&segment.text),
+        synth_ms: 0,
+        attempts: 0,
+        check: None,
+    };
+    write_json(&ws.clip_meta(&segment.key), &meta)?;
+    Ok(Some(meta))
+}
+
+fn assemble(
+    chapter: &Chapter,
+    plan: &Plan,
+    ws: &Workspace,
+    metas: &BTreeMap<String, ClipMeta>,
+    usual: &BTreeMap<String, f64>,
+) -> Result<Timeline> {
+    let dir = ws.chapter_dir(chapter.index);
+    std::fs::create_dir_all(&dir).map_err(|e| Error::io(&dir, e))?;
+    let mut mix = MixWriter::create(&dir.join("mix.wav"))?;
+    let mut items = Vec::with_capacity(chapter.items.len());
+    let mut counts = Counts::default();
+    for item in &chapter.items {
+        let start = mix.position();
+        match item {
+            Item::Pause(pause) => {
+                let samples = ms_to_samples(pause.ms);
+                mix.silence(samples)?;
+                items.push(TimelineItem::Pause {
+                    start,
+                    samples,
+                    pause: pause.clone(),
+                });
+            }
+            Item::Segment(segment) => {
+                if let Some(meta) = metas.get(&segment.key) {
+                    let (samples, _) = audio::read_wav(&ws.clip(&segment.key))?;
+                    let (lead, trail, used): (u64, u64, &[i16]) = if plan.trim {
+                        let cut = audio::trimmed(&samples);
+                        let (lead, trail) = audio::edges(cut);
+                        (lead as u64, trail as u64, cut)
+                    } else {
+                        (meta.lead, meta.trail, &samples)
+                    };
+                    mix.clip(used)?;
+                    let status = status_of(meta, usual.get(&segment.voice).copied());
+                    counts.add(status);
+                    items.push(TimelineItem::Segment {
+                        start,
+                        samples: used.len() as u64,
+                        status,
+                        segment: Box::new(segment.clone()),
+                        lead,
+                        trail,
+                        check: meta.check.clone(),
+                        pace: meta.pace(),
+                    });
+                } else {
+                    // Room for the missing clip, so everything after it keeps a plausible position.
+                    let samples =
+                        ms_to_samples((segment.text.chars().count() as u32 * 65).max(400));
+                    mix.silence(samples)?;
+                    counts.add(Status::Missing);
+                    items.push(TimelineItem::Segment {
+                        start,
+                        samples,
+                        status: Status::Missing,
+                        segment: Box::new(segment.clone()),
+                        lead: 0,
+                        trail: 0,
+                        check: None,
+                        pace: None,
+                    });
+                }
+            }
+        }
+    }
+    let samples = mix.finish(&dir.join("mix.pk"))?;
+    let timeline = Timeline {
+        schema: SCHEMA_VERSION,
+        sample_rate: SAMPLE_RATE,
+        chapter: chapter.index,
+        title: chapter.title.clone(),
+        samples,
+        seconds: samples_to_seconds(samples),
+        mix: "mix.wav".to_owned(),
+        peaks: "mix.pk".to_owned(),
+        peak_bucket: audio::PEAK_BUCKET,
+        counts,
+        items,
+    };
+    write_json(&dir.join("timeline.json"), &timeline)?;
+    Ok(timeline)
+}
+
+/// Renders a plan into its workspace.
+///
+/// # Errors
+/// Returns an error when nothing can be synthesised at all or a file cannot be
+/// written. Single clips that fail are reported as events and stay missing.
+pub fn render(
+    plan: &Plan,
+    ws: &Workspace,
+    studio: &mut dyn Synth,
+    options: &RenderOptions,
+    on_event: &mut dyn FnMut(&Event),
+) -> Result<Project> {
+    std::fs::create_dir_all(ws.root()).map_err(|e| Error::io(ws.root(), e))?;
+    let selected = |chapter: &Chapter| {
+        options
+            .chapters
+            .as_ref()
+            .is_none_or(|list| list.contains(&chapter.index))
+    };
+
+    // What exists already, and the usual pace of each voice from it.
+    let mut metas: BTreeMap<String, ClipMeta> = BTreeMap::new();
+    let mut paces: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    let mut todo: Vec<&Segment> = Vec::new();
+    for segment in plan
+        .chapters
+        .iter()
+        .filter(|c| selected(c))
+        .flat_map(Chapter::segments)
+    {
+        if metas.contains_key(&segment.key) {
+            continue;
+        }
+        match existing(segment, ws)? {
+            Some(meta) => {
+                if let Some(pace) = meta.pace() {
+                    paces.entry(segment.voice.clone()).or_default().push(pace);
+                }
+                metas.insert(segment.key.clone(), meta);
+            }
+            None => {
+                if !todo.iter().any(|s| s.key == segment.key) {
+                    todo.push(segment);
+                }
+            }
+        }
+    }
+    if !options.synth {
+        todo.clear();
+    }
+    if let Some(limit) = options.limit {
+        todo.truncate(limit);
+    }
+    on_event(&Event::Start {
+        segments: plan
+            .chapters
+            .iter()
+            .filter(|c| selected(c))
+            .map(|c| c.segments().count())
+            .sum(),
+        to_synthesise: todo.len(),
+        chapters: plan.chapters.iter().filter(|c| selected(c)).count(),
+    });
+
+    let of = todo.len();
+    let mut produced = 0;
+    let mut failures_in_a_row = 0;
+    for (n, segment) in todo.into_iter().enumerate() {
+        let usual = paces.get(&segment.voice).and_then(|values| median(values));
+        match produce(segment, plan, ws, studio, options, usual) {
+            Ok(meta) => {
+                produced += 1;
+                failures_in_a_row = 0;
+                if let Some(pace) = meta.pace() {
+                    paces.entry(segment.voice.clone()).or_default().push(pace);
+                }
+                on_event(&Event::Clip {
+                    index: segment.index,
+                    done: n + 1,
+                    of,
+                    seconds: samples_to_seconds(meta.samples),
+                    synth_ms: meta.synth_ms,
+                    attempts: meta.attempts,
+                    status: status_of(&meta, usual),
+                    text: segment.text.clone(),
+                });
+                metas.insert(segment.key.clone(), meta);
+            }
+            Err(e) => {
+                failures_in_a_row += 1;
+                // Nothing works at all, or it stopped working: do not grind through the rest.
+                if produced == 0 || failures_in_a_row >= 5 {
+                    return Err(e);
+                }
+                on_event(&Event::Failed {
+                    index: segment.index,
+                    message: e.to_string(),
+                });
+            }
+        }
+    }
+
+    let usual: BTreeMap<String, f64> = paces
+        .iter()
+        .filter_map(|(voice, values)| median(values).map(|m| (voice.clone(), m)))
+        .collect();
+    let mut chapters = Vec::new();
+    let mut totals = Counts::default();
+    let mut seconds = 0.0;
+    for chapter in &plan.chapters {
+        let dir = format!("chapters/{:03}", chapter.index + 1);
+        if selected(chapter) {
+            let timeline = assemble(chapter, plan, ws, &metas, &usual)?;
+            on_event(&Event::Chapter {
+                index: chapter.index,
+                title: chapter.title.clone(),
+                seconds: timeline.seconds,
+                mix: ws
+                    .chapter_dir(chapter.index)
+                    .join("mix.wav")
+                    .display()
+                    .to_string(),
+            });
+            chapters.push(ChapterInfo {
+                index: chapter.index,
+                title: chapter.title.clone(),
+                dir,
+                samples: timeline.samples,
+                seconds: timeline.seconds,
+                counts: timeline.counts,
+            });
+        } else if let Some(previous) = read_chapter_info(ws, chapter, &dir) {
+            chapters.push(previous);
+        } else {
+            let mut counts = Counts::default();
+            for _ in chapter.segments() {
+                counts.add(Status::Missing);
+            }
+            chapters.push(ChapterInfo {
+                index: chapter.index,
+                title: chapter.title.clone(),
+                dir,
+                samples: 0,
+                seconds: 0.0,
+                counts,
+            });
+        }
+        let info = chapters.last().expect("just pushed");
+        seconds += info.seconds;
+        totals.segments += info.counts.segments;
+        totals.ok += info.counts.ok;
+        totals.review += info.counts.review;
+        totals.bad += info.counts.bad;
+        totals.missing += info.counts.missing;
+    }
+    let project = Project {
+        schema: SCHEMA_VERSION,
+        title: plan.title.clone(),
+        author: plan.author.clone(),
+        language: plan.language.clone(),
+        seconds,
+        counts: totals,
+        chapters,
+        voices: plan
+            .voices
+            .values()
+            .map(|voice| VoiceInfo {
+                key: voice.key.clone(),
+                description: voice.describe(),
+            })
+            .collect(),
+        warnings: plan.warnings.clone(),
+    };
+    write_json(&ws.root().join("project.json"), &project)?;
+    Ok(project)
+}
+
+/// Chapter overview from an earlier run, for chapters that were not selected.
+fn read_chapter_info(ws: &Workspace, chapter: &Chapter, dir: &str) -> Option<ChapterInfo> {
+    #[derive(Deserialize)]
+    struct Head {
+        samples: u64,
+        seconds: f64,
+        counts: Counts,
+    }
+    let text = std::fs::read_to_string(ws.chapter_dir(chapter.index).join("timeline.json")).ok()?;
+    let head: Head = serde_json::from_str(&text).ok()?;
+    Some(ChapterInfo {
+        index: chapter.index,
+        title: chapter.title.clone(),
+        dir: dir.to_owned(),
+        samples: head.samples,
+        seconds: head.seconds,
+        counts: head.counts,
+    })
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::script;
+    use crate::voice::VoiceBook;
+
+    /// Stand-in for a speech engine in tests: a tone whose length follows the
+    /// text, 60 ms per character, with 50 ms of silence at both ends. It can be
+    /// told to "say" something else on the first attempts.
+    pub(crate) struct Tone {
+        pub calls: Vec<String>,
+        pub wrong_first: usize,
+        heard: BTreeMap<PathBuf, String>,
+    }
+
+    impl Tone {
+        pub(crate) fn new() -> Self {
+            Self {
+                calls: Vec::new(),
+                wrong_first: 0,
+                heard: BTreeMap::new(),
+            }
+        }
+    }
+
+    impl Synth for Tone {
+        fn synth(&mut self, request: &SynthRequest<'_>) -> Result<u64> {
+            self.calls.push(request.text.to_owned());
+            let said = if self.wrong_first > 0 {
+                self.wrong_first -= 1;
+                "Etwas ganz anderes".to_owned()
+            } else {
+                request.text.to_owned()
+            };
+            let edge = vec![0_i16; 2400];
+            let length = request.text.chars().count() * 2880;
+            let mut samples = edge.clone();
+            samples.extend((0..length).map(|i| ((i as f32 * 0.05).sin() * 9000.0) as i16 + 500));
+            samples.extend(edge);
+            audio::write_wav(request.out, &samples, SAMPLE_RATE)?;
+            self.heard.insert(request.out.to_owned(), said);
+            Ok(7)
+        }
+
+        fn transcribe(&mut self, wav: &Path, _language: &str) -> Result<Option<String>> {
+            Ok(self.heard.get(wav).cloned())
+        }
+    }
+
+    pub(crate) fn fixture(dir: &Path, source: &str) -> (PathBuf, Plan, Workspace) {
+        let voices = dir.join("voices");
+        std::fs::create_dir_all(voices.join("yan")).unwrap();
+        std::fs::write(voices.join("yan/referenz.wav"), "ref").unwrap();
+        std::fs::write(
+            voices.join("yan/voice.toml"),
+            "ref = \"referenz.wav\"\nref_text = \"Referenz.\"\n",
+        )
+        .unwrap();
+        let path = dir.join("buch.voice.md");
+        std::fs::write(&path, source).unwrap();
+        let ws = Workspace::for_script(&path);
+        let script = script::parse(source).unwrap();
+        let config = Config::default();
+        let takes = ws.takes().unwrap();
+        let mut book = VoiceBook::new(&script.meta.voices, dir, &voices, &config);
+        let plan = crate::plan::build(&script, &mut book, Some("yan"), &takes).unwrap();
+        (path, plan, ws)
+    }
+
+    const SOURCE: &str = "# Eins\n\nErster Satz hier. Zweiter Satz hier. [700ms] Dritter.\n\n# Zwei\n\nErster Satz hier.\n";
+
+    #[test]
+    fn renders_resumes_and_reuses_clips() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, plan, ws) = fixture(tmp.path(), SOURCE);
+        assert_eq!(ws.root().file_name().unwrap(), "buch.symvoice");
+        let mut tone = Tone::new();
+        let mut events = Vec::new();
+        let project = render(&plan, &ws, &mut tone, &RenderOptions::default(), &mut |e| {
+            events.push(e.clone())
+        })
+        .unwrap();
+        // "Erster Satz hier." occurs in both chapters and is synthesised once.
+        assert_eq!(
+            tone.calls,
+            [
+                "Eins",
+                "Erster Satz hier.",
+                "Zweiter Satz hier.",
+                "Dritter.",
+                "Zwei"
+            ]
+        );
+        assert_eq!(project.chapters.len(), 2);
+        assert_eq!(project.counts.segments, 6);
+        assert_eq!(project.counts.ok, 6);
+        assert!(matches!(
+            events[0],
+            Event::Start {
+                segments: 6,
+                to_synthesise: 5,
+                chapters: 2
+            }
+        ));
+
+        // Second run: nothing to do.
+        let mut again = Tone::new();
+        let project = render(
+            &plan,
+            &ws,
+            &mut again,
+            &RenderOptions::default(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(again.calls.is_empty());
+        assert_eq!(project.counts.ok, 6);
+
+        // The timeline is sample exact: start pause, clip, pause, ...
+        let text = std::fs::read_to_string(ws.chapter_dir(0).join("timeline.json")).unwrap();
+        let timeline: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let items = timeline["items"].as_array().unwrap();
+        assert_eq!(items[0]["type"], "pause");
+        assert_eq!(items[0]["samples"], 14_400);
+        assert_eq!(items[1]["type"], "segment");
+        assert_eq!(items[1]["text"], "Eins");
+        assert_eq!(items[1]["start"], 14_400);
+        assert_eq!(items[1]["samples"], 4 * 2880 + 4800);
+        assert_eq!(items[1]["lead"], 2400);
+        let explicit = items.iter().find(|i| i["kind"] == "explicit").unwrap();
+        assert_eq!(explicit["samples"], 33_600);
+        let mut position = 0;
+        for item in items {
+            assert_eq!(item["start"], position);
+            position += item["samples"].as_u64().unwrap();
+        }
+        assert_eq!(timeline["samples"], position);
+        let (mix, _) = audio::read_wav(&ws.chapter_dir(0).join("mix.wav")).unwrap();
+        assert_eq!(mix.len() as u64, position);
+    }
+
+    #[test]
+    fn a_wrong_clip_is_retried_and_the_best_attempt_wins() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, plan, ws) = fixture(tmp.path(), "Ein einzelner Satz zum Prüfen.\n");
+        let mut tone = Tone::new();
+        tone.wrong_first = 1;
+        let project = render(
+            &plan,
+            &ws,
+            &mut tone,
+            &RenderOptions::default(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(tone.calls.len(), 2);
+        assert_eq!(project.counts.ok, 1);
+        let key = &plan.segments().next().unwrap().key;
+        let meta = ws.read_meta(key).unwrap();
+        assert_eq!(meta.attempts, 2);
+        assert_eq!(meta.check.unwrap().errors(), 0);
+        // No attempt files are left behind.
+        let left: Vec<_> = std::fs::read_dir(ws.root().join("clips"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left.len(), 2, "{left:?}");
+
+        // Always wrong: kept, but marked as broken.
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, plan, ws) = fixture(tmp.path(), "Ein einzelner Satz zum Prüfen.\n");
+        let mut tone = Tone::new();
+        tone.wrong_first = 9;
+        let project = render(
+            &plan,
+            &ws,
+            &mut tone,
+            &RenderOptions::default(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(tone.calls.len(), 3);
+        assert_eq!(project.counts.bad, 1);
+    }
+
+    #[test]
+    fn layout_without_synthesis_marks_missing_clips() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, plan, ws) = fixture(tmp.path(), SOURCE);
+        let mut tone = Tone::new();
+        let options = RenderOptions {
+            synth: false,
+            ..RenderOptions::default()
+        };
+        let project = render(&plan, &ws, &mut tone, &options, &mut |_| {}).unwrap();
+        assert!(tone.calls.is_empty());
+        assert_eq!(project.counts.missing, 6);
+        assert!(ws.chapter_dir(1).join("mix.wav").is_file());
+
+        // Only chapter two, and only one new clip.
+        let options = RenderOptions {
+            chapters: Some(vec![1]),
+            limit: Some(1),
+            ..RenderOptions::default()
+        };
+        let project = render(&plan, &ws, &mut tone, &options, &mut |_| {}).unwrap();
+        assert_eq!(tone.calls, ["Zwei"]);
+        assert_eq!(project.chapters[1].counts.ok, 1);
+        assert_eq!(project.chapters[1].counts.missing, 1);
+        assert_eq!(project.chapters[0].counts.missing, 4);
+    }
+}

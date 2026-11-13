@@ -1,0 +1,47 @@
+DEV := /Users/daniel/.local/bin/dev-external
+# Build output lives outside the repository (see Dev/Verwaltung/ABLAGEREGELN.md).
+BUILDS := /Volumes/1TB_NVMe_SN850X/Dev/Symaira_Dev/builds/symaira-voice
+ENGINE_OUT := $(BUILDS)/engine/.build/out/Products/Release
+PREFIX ?= $(HOME)/.local
+
+.PHONY: build test lint fmt check engine install apple-test apple-build apple-check
+
+build:
+	$(DEV) cargo build --workspace
+
+test:
+	$(DEV) cargo test --workspace
+
+lint:
+	$(DEV) cargo fmt --all --check
+	$(DEV) cargo clippy --workspace --all-targets -- -D warnings
+
+fmt:
+	$(DEV) cargo fmt --all
+
+check: lint test
+
+# The model worker (Swift, MLX).
+engine:
+	$(DEV) swift build -c release --package-path engine
+
+# CLI and worker under $(PREFIX): bin/symvoice and libexec/symvoice/.
+install: engine
+	$(DEV) cargo build --release -p symvoice
+	scripts/install.sh "$(PREFIX)" "$(BUILDS)/target/release/symvoice" "$(ENGINE_OUT)"
+
+# The app: package tests, generated Xcode project, build, interface review.
+APPLE_BUILDS := $(BUILDS)/apple
+GUI_REVIEW := /Volumes/1TB_NVMe_SN850X/Dev/Symaira_Dev/Repos/symaira-corekit/swift/scripts/gui-review.py
+
+apple-test:
+	$(DEV) swift test --package-path apple
+
+apple-build:
+	cd apple && xcodegen generate --quiet
+	$(DEV) xcodebuild -project apple/SymairaVoice.xcodeproj -scheme SymairaVoice -configuration Debug \
+		-derivedDataPath $(APPLE_BUILDS)/DerivedData -clonedSourcePackagesDirPath $(APPLE_BUILDS)/SourcePackages \
+		-quiet build
+
+apple-check: apple-test apple-build
+	python3 -I $(GUI_REVIEW) --fail-on error apple/Sources apple/App

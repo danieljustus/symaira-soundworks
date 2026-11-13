@@ -1,0 +1,30 @@
+# macOS
+.DS_Store
+
+# Rust (build output lives outside the repo, see Makefile)
+/target
+
+# Swift packages and Xcode (the project is generated from apple/project.yml)
+.build/
+xcuserdata/
+DerivedData/
+apple/*.xcodeproj/
+
+# Rendered audio and project caches
+*.symvoice/
+/out/
+
+# Local config and secrets
+.env
+*.local
+
+# Internal working material (workspace hygiene rule)
+.github/review/
+.github/audit/
+.github/prerelease/
+.github/coverage/
+.claude/
+
+# Python bytecode
+__pycache__/
+*.pyc

@@ -1,0 +1,1157 @@
+//! `symvoice`: audiobooks, podcasts and speech from text.
+//!
+//! Every command prints text for people by default and JSON with `--json`.
+//! The app drives exactly these commands; nothing it does is hidden from the
+//! command line.
+
+use std::io::{IsTerminal, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use serde_json::{Value, json};
+
+use symvoice_core::config::{self, Config};
+use symvoice_core::engine::EngineClient;
+use symvoice_core::export::{self, ExportOptions, Format};
+use symvoice_core::plan::{self, Plan};
+use symvoice_core::prepare::{self, LlmChat, Mode};
+use symvoice_core::render::{self, Event, Project, RenderOptions, Status, Workspace};
+use symvoice_core::script::{self, Emphasis, Script};
+use symvoice_core::synth::Studio;
+use symvoice_core::voice::{self, VoiceBook, VoiceDef};
+use symvoice_core::{Error, edit, import};
+
+mod doctor;
+mod voices;
+
+#[derive(Parser)]
+#[command(
+    name = "symvoice",
+    version,
+    about = "Audiobooks, podcasts and speech from text, on this Mac",
+    max_term_width = 100
+)]
+struct Cli {
+    /// Print JSON instead of text (one object per line while rendering)
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Speak a text right away
+    Speak(SpeakArgs),
+    /// Turn a script into audio: synthesise, check, export
+    Render(RenderArgs),
+    /// Lay out what is already rendered, without synthesising anything
+    Layout(ScriptArgs),
+    /// Read a script and show what it will become
+    Check(ScriptArgs),
+    /// Export rendered chapters again, e.g. in another format
+    Export(ExportCmd),
+    /// Turn a document (txt, md, html, docx, rtf, odt, epub, pdf) into a script
+    Import(ImportArgs),
+    /// Let a language model make a script easier to speak, with checks
+    Prepare(PrepareArgs),
+    /// Change one pause, emphasis, direction, sentence or speaker in a script
+    Edit(EditArgs),
+    /// Record a segment again with a different take
+    Retake(RetakeArgs),
+    /// Manage the voice library
+    Voice(voices::VoiceArgs),
+    /// Find where each word of a rendered segment is spoken
+    Align(SegmentArgs),
+    /// Check that everything needed is in place
+    Doctor,
+    /// Print the version
+    Version,
+}
+
+#[derive(Args, Clone)]
+struct ScriptArgs {
+    /// Script file (.voice.md, .md or .txt)
+    script: PathBuf,
+    /// Voice for everything without a speaker mark (overrides the script)
+    #[arg(long)]
+    voice: Option<String>,
+    /// Workspace directory (default: <script name>.symvoice next to the script)
+    #[arg(long)]
+    work: Option<PathBuf>,
+}
+
+#[derive(Args, Clone)]
+struct OutputArgs {
+    /// Output file, or directory with --split (default: next to the script)
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// File format (default: from the output name, else m4a)
+    #[arg(long, value_enum)]
+    format: Option<FormatArg>,
+    /// One file per chapter instead of one file with chapter marks
+    #[arg(long)]
+    split: bool,
+    /// Bit rate in kbit/s for m4a, m4b and mp3
+    #[arg(long, default_value_t = 96)]
+    bitrate: u32,
+    /// Loudness target in LUFS, e.g. -16 for podcasts (needs FFmpeg)
+    #[arg(long, allow_hyphen_values = true)]
+    lufs: Option<f32>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum FormatArg {
+    M4a,
+    M4b,
+    Mp3,
+    Wav,
+}
+
+impl From<FormatArg> for Format {
+    fn from(value: FormatArg) -> Self {
+        match value {
+            FormatArg::M4a => Self::M4a,
+            FormatArg::M4b => Self::M4b,
+            FormatArg::Mp3 => Self::Mp3,
+            FormatArg::Wav => Self::Wav,
+        }
+    }
+}
+
+#[derive(Args)]
+struct RenderArgs {
+    #[command(flatten)]
+    script: ScriptArgs,
+    #[command(flatten)]
+    output: OutputArgs,
+    /// Chapters to render, e.g. 1,3-5 (default: all)
+    #[arg(long)]
+    chapters: Option<String>,
+    /// Do not listen to new clips to compare them with the text
+    #[arg(long)]
+    no_verify: bool,
+    /// Extra attempts for a clip that does not match its text
+    #[arg(long, default_value_t = 2)]
+    retries: u32,
+    /// Stop after this many new clips (for a quick preview)
+    #[arg(long)]
+    limit: Option<usize>,
+    /// Render only; do not write an output file
+    #[arg(long)]
+    no_export: bool,
+}
+
+#[derive(Args)]
+struct ExportCmd {
+    #[command(flatten)]
+    script: ScriptArgs,
+    #[command(flatten)]
+    output: OutputArgs,
+    /// Chapters to export, e.g. 1,3-5 (default: all)
+    #[arg(long)]
+    chapters: Option<String>,
+}
+
+#[derive(Args)]
+struct SpeakArgs {
+    /// Text to speak, or - to read it from standard input
+    text: String,
+    /// Output file (wav, m4a or mp3). Default: speech.wav
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// Voice from the library (default: the configured default voice)
+    #[arg(long)]
+    voice: Option<String>,
+    /// Language of the text: de or en
+    #[arg(long, default_value = "de")]
+    lang: String,
+    /// Direction for the delivery, e.g. "ruhig, langsam"
+    #[arg(long)]
+    style: Option<String>,
+    /// Play the result
+    #[arg(long)]
+    play: bool,
+    /// Do not listen to the clips to compare them with the text
+    #[arg(long)]
+    no_verify: bool,
+}
+
+#[derive(Args)]
+struct ImportArgs {
+    /// Document to read
+    document: PathBuf,
+    /// Script to write (default: <document name>.voice.md next to the document)
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// Voice to enter in the script
+    #[arg(long)]
+    voice: Option<String>,
+    /// Overwrite an existing script
+    #[arg(long)]
+    force: bool,
+}
+
+#[derive(Args)]
+struct PrepareArgs {
+    /// Script to prepare
+    script: PathBuf,
+    /// Write out numbers, dates, abbreviations and symbols as words
+    #[arg(long)]
+    expand: bool,
+    /// Add directions, emphasis and pauses without changing a word
+    #[arg(long)]
+    direct: bool,
+    /// Where to write the result (default: <name>.prepared.voice.md)
+    #[arg(short, long, conflicts_with = "in_place")]
+    output: Option<PathBuf>,
+    /// Change the script itself
+    #[arg(long)]
+    in_place: bool,
+    /// LLM provider: ollama (local, default), openai, anthropic, openrouter, mistral, custom, …
+    #[arg(long)]
+    provider: Option<String>,
+    /// Model name at the provider
+    #[arg(long)]
+    model: Option<String>,
+}
+
+#[derive(Args)]
+struct EditArgs {
+    #[command(subcommand)]
+    what: EditWhat,
+}
+
+#[derive(Args, Clone)]
+struct SegmentArgs {
+    #[command(flatten)]
+    script: ScriptArgs,
+    /// Number of the segment, as shown by `check`
+    #[arg(long)]
+    segment: usize,
+}
+
+#[derive(Subcommand)]
+enum EditWhat {
+    /// Set the pause after a segment
+    Pause {
+        #[command(flatten)]
+        at: SegmentArgs,
+        /// Length such as 600ms or 1.5s, or `default` to remove the mark
+        #[arg(long)]
+        length: String,
+    },
+    /// Stress a word of a segment
+    Emphasis {
+        #[command(flatten)]
+        at: SegmentArgs,
+        /// Number of the word within the segment, starting at 1
+        #[arg(long)]
+        word: usize,
+        #[arg(long, value_enum)]
+        level: LevelArg,
+    },
+    /// Set the direction that starts at a segment
+    Style {
+        #[command(flatten)]
+        at: SegmentArgs,
+        /// Direction such as "leise, besorgt". Leave out to end the direction
+        #[arg(long)]
+        style: Option<String>,
+    },
+    /// Replace the text of a segment
+    Text {
+        #[command(flatten)]
+        at: SegmentArgs,
+        #[arg(long)]
+        text: String,
+    },
+    /// Set who speaks the paragraph of a segment
+    Speaker {
+        #[command(flatten)]
+        at: SegmentArgs,
+        /// Voice name. Leave out to hand the paragraph back to the default voice
+        #[arg(long)]
+        speaker: Option<String>,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum LevelArg {
+    None,
+    Moderate,
+    Strong,
+}
+
+#[derive(Args)]
+struct RetakeArgs {
+    #[command(flatten)]
+    at: SegmentArgs,
+    /// Go back to the first take instead of making a new one
+    #[arg(long)]
+    reset: bool,
+}
+
+type CliResult<T> = Result<T, Error>;
+
+fn other(message: impl Into<String>) -> Error {
+    Error::Other(message.into())
+}
+
+/// A script with everything derived from it.
+struct Loaded {
+    path: PathBuf,
+    source: String,
+    script: Script,
+    plan: Plan,
+    ws: Workspace,
+    config: Config,
+}
+
+fn load(args: &ScriptArgs) -> CliResult<Loaded> {
+    let path = args.script.clone();
+    let source = std::fs::read_to_string(&path).map_err(|e| Error::io(&path, e))?;
+    load_source(&path, source, args.voice.as_deref(), args.work.as_deref())
+}
+
+fn load_source(
+    path: &Path,
+    source: String,
+    voice: Option<&str>,
+    work: Option<&Path>,
+) -> CliResult<Loaded> {
+    let config = Config::load()?;
+    let script = script::parse(&source)?;
+    let ws = work.map_or_else(|| Workspace::for_script(path), Workspace::at);
+    let takes = ws.takes()?;
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let plan = {
+        let mut for_plan = script.clone();
+        if let Some(voice) = voice {
+            for_plan.meta.voice = Some(voice.to_owned());
+        }
+        let voices_dir = config::voices_dir();
+        let mut book = VoiceBook::new(&for_plan.meta.voices, dir, &voices_dir, &config);
+        plan::build(
+            &for_plan,
+            &mut book,
+            config.defaults.voice.as_deref(),
+            &takes,
+        )?
+    };
+    Ok(Loaded {
+        path: path.to_owned(),
+        source,
+        script,
+        plan,
+        ws,
+        config,
+    })
+}
+
+/// Parses `1,3-5` into zero based chapter indexes.
+fn chapter_list(text: &str, count: usize) -> CliResult<Vec<usize>> {
+    let mut out = Vec::new();
+    for part in text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let (from, to) = part.split_once('-').unwrap_or((part, part));
+        let parse = |s: &str| {
+            s.trim()
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (1..=count).contains(n))
+        };
+        match (parse(from), parse(to)) {
+            (Some(from), Some(to)) if from <= to => out.extend(from - 1..to),
+            _ => {
+                return Err(other(format!(
+                    "--chapters: '{part}' is not a chapter between 1 and {count}"
+                )));
+            }
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    Ok(out)
+}
+
+fn clock(seconds: f64) -> String {
+    let total = seconds.round() as u64;
+    if total >= 3600 {
+        format!("{}:{:02}:{:02}", total / 3600, total / 60 % 60, total % 60)
+    } else {
+        format!("{}:{:02}", total / 60, total % 60)
+    }
+}
+
+fn print_json(value: &Value) {
+    println!("{value}");
+}
+
+fn status_word(status: Status) -> &'static str {
+    match status {
+        Status::Ok => "ok",
+        Status::Review => "REVIEW",
+        Status::Bad => "BAD",
+        Status::Missing => "missing",
+    }
+}
+
+fn shorten(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        text.to_owned()
+    } else {
+        format!("{}…", text.chars().take(max - 1).collect::<String>())
+    }
+}
+
+fn summary(project: &Project) -> String {
+    let c = &project.counts;
+    let mut parts = vec![format!("{} segments", c.segments), format!("{} ok", c.ok)];
+    for (count, label) in [
+        (c.review, "to review"),
+        (c.bad, "broken"),
+        (c.missing, "missing"),
+    ] {
+        if count > 0 {
+            parts.push(format!("{count} {label}"));
+        }
+    }
+    format!("{} of audio, {}", clock(project.seconds), parts.join(", "))
+}
+
+fn absolute(path: &Path) -> PathBuf {
+    std::path::absolute(path).unwrap_or_else(|_| path.to_owned())
+}
+
+fn project_json(loaded: &Loaded, project: &Project) -> Value {
+    json!({
+        "script": absolute(&loaded.path),
+        "workspace": absolute(loaded.ws.root()),
+        "project": project,
+    })
+}
+
+fn output_options(
+    loaded: &Loaded,
+    output: &OutputArgs,
+    chapters: Option<Vec<usize>>,
+) -> CliResult<(PathBuf, ExportOptions)> {
+    let from_name = output
+        .output
+        .as_ref()
+        .and_then(|p| p.extension())
+        .and_then(|e| e.to_str())
+        .and_then(Format::from_extension);
+    let format = output
+        .format
+        .map(Format::from)
+        .or(from_name)
+        .unwrap_or(Format::M4a);
+    let stem = loaded.ws.root().with_extension("");
+    let path = match (&output.output, output.split) {
+        (Some(path), _) => path.clone(),
+        (None, true) => stem,
+        (None, false) => stem.with_extension(format.extension()),
+    };
+    if !(16..=320).contains(&output.bitrate) {
+        return Err(other("--bitrate must be between 16 and 320"));
+    }
+    Ok((
+        path,
+        ExportOptions {
+            format,
+            bitrate: output.bitrate,
+            split: output.split,
+            lufs: output.lufs,
+            chapters,
+        },
+    ))
+}
+
+fn do_export(
+    loaded: &Loaded,
+    project: &Project,
+    output: &OutputArgs,
+    chapters: Option<Vec<usize>>,
+    json: bool,
+) -> CliResult<()> {
+    let (path, options) = output_options(loaded, output, chapters)?;
+    let exported = export::export(project, &loaded.ws, &path, &options)?;
+    if json {
+        print_json(&json!({"result": "exported", "export": exported}));
+    } else {
+        for file in &exported.files {
+            println!("wrote {}", file.display());
+        }
+        if let Some(chapters) = &exported.chapters_json {
+            println!("wrote {} (podcast chapters)", chapters.display());
+        }
+        for note in &exported.notes {
+            println!("note: {note}");
+        }
+    }
+    Ok(())
+}
+
+fn warning_text(warning: &script::Warning) -> String {
+    if warning.line > 0 {
+        format!("line {}: {}", warning.line, warning.message)
+    } else {
+        warning.message.clone()
+    }
+}
+
+fn render_cmd(args: &RenderArgs, json: bool) -> CliResult<()> {
+    let loaded = load(&args.script)?;
+    let chapters = args
+        .chapters
+        .as_deref()
+        .map(|t| chapter_list(t, loaded.plan.chapters.len()))
+        .transpose()?;
+    let options = RenderOptions {
+        synth: true,
+        verify: !args.no_verify,
+        retries: args.retries,
+        chapters: chapters.clone(),
+        limit: args.limit,
+    };
+    if !json {
+        for warning in &loaded.plan.warnings {
+            eprintln!("warning: {}", warning_text(warning));
+        }
+    }
+    let project = run_render(&loaded, &options, json)?;
+    if json {
+        print_json(&json!({"result": "rendered", "render": project_json(&loaded, &project)}));
+    } else {
+        println!("{}", summary(&project));
+        if project.counts.review + project.counts.bad > 0 {
+            println!(
+                "Listen to the marked segments, then `symvoice retake` or edit them. `symvoice check` lists them."
+            );
+        }
+    }
+    if args.no_export {
+        return Ok(());
+    }
+    let missing: usize = project
+        .chapters
+        .iter()
+        .filter(|c| chapters.as_ref().is_none_or(|list| list.contains(&c.index)))
+        .map(|c| c.counts.missing)
+        .sum();
+    if missing > 0 {
+        if !json {
+            println!("No file written: {missing} segment(s) have no audio yet.");
+        }
+        return Ok(());
+    }
+    do_export(&loaded, &project, &args.output, chapters, json)
+}
+
+fn run_render(loaded: &Loaded, options: &RenderOptions, json: bool) -> CliResult<Project> {
+    let mut studio = Studio::new(loaded.config.clone(), Some(loaded.ws.engine_log()));
+    let started = std::time::Instant::now();
+    let mut on_event = |event: &Event| {
+        if json {
+            print_json(&serde_json::to_value(event).unwrap_or(Value::Null));
+            let _ = std::io::stdout().flush();
+            return;
+        }
+        match event {
+            Event::Start {
+                segments,
+                to_synthesise,
+                chapters,
+            } => {
+                println!(
+                    "{segments} segments in {chapters} chapter(s), {to_synthesise} to synthesise"
+                );
+            }
+            Event::Clip {
+                done,
+                of,
+                seconds,
+                synth_ms,
+                attempts,
+                status,
+                text,
+                ..
+            } => {
+                let elapsed = started.elapsed().as_secs_f64();
+                let remaining = elapsed / *done as f64 * (*of - *done) as f64;
+                let again = if *attempts > 1 {
+                    format!(" ({attempts} attempts)")
+                } else {
+                    String::new()
+                };
+                println!(
+                    "[{done}/{of}] {:>6} {:>4.1}s audio in {:>4.1}s{again}  {}  (about {} left)",
+                    status_word(*status),
+                    seconds,
+                    *synth_ms as f64 / 1000.0,
+                    shorten(text, 48),
+                    clock(remaining),
+                );
+            }
+            Event::Failed { index, message } => eprintln!("segment {index} failed: {message}"),
+            Event::Chapter {
+                index,
+                title,
+                seconds,
+                ..
+            } => {
+                println!("chapter {} \"{}\": {}", index + 1, title, clock(*seconds));
+            }
+        }
+    };
+    render::render(
+        &loaded.plan,
+        &loaded.ws,
+        &mut studio,
+        options,
+        &mut on_event,
+    )
+}
+
+/// Layout and export never synthesise; this makes that a fact, not a promise.
+struct NoStudio;
+
+impl symvoice_core::synth::Synth for NoStudio {
+    fn synth(
+        &mut self,
+        _request: &symvoice_core::synth::SynthRequest<'_>,
+    ) -> symvoice_core::Result<u64> {
+        Err(other("this command does not synthesise"))
+    }
+}
+
+fn layout(loaded: &Loaded) -> CliResult<Project> {
+    let options = RenderOptions {
+        synth: false,
+        ..RenderOptions::default()
+    };
+    render::render(
+        &loaded.plan,
+        &loaded.ws,
+        &mut NoStudio,
+        &options,
+        &mut |_| {},
+    )
+}
+
+fn layout_cmd(args: &ScriptArgs, json: bool) -> CliResult<()> {
+    let loaded = load(args)?;
+    let project = layout(&loaded)?;
+    if json {
+        print_json(&json!({"result": "layout", "render": project_json(&loaded, &project)}));
+    } else {
+        println!("{}", summary(&project));
+        println!("workspace: {}", loaded.ws.root().display());
+    }
+    Ok(())
+}
+
+fn check_cmd(args: &ScriptArgs, json: bool) -> CliResult<()> {
+    let loaded = load(args)?;
+    let plan = &loaded.plan;
+    let existing = |key: &str| loaded.ws.clip(key).is_file();
+    if json {
+        let chapters: Vec<Value> = plan
+            .chapters
+            .iter()
+            .map(|c| json!({"index": c.index, "title": c.title, "items": c.items}))
+            .collect();
+        print_json(&json!({
+            "result": "plan",
+            "title": plan.title,
+            "language": plan.language,
+            "chapters": chapters,
+            "voices": plan.voices.values().map(|v| json!({"key": v.key, "description": v.describe()})).collect::<Vec<_>>(),
+            "warnings": plan.warnings,
+            "rendered": plan.segments().filter(|s| existing(&s.key)).count(),
+        }));
+        return Ok(());
+    }
+    let segments = plan.segments().count();
+    let characters: usize = plan.segments().map(|s| s.spoken.chars().count()).sum();
+    println!(
+        "{}: {} chapter(s), {} segments, {} characters, language {}",
+        plan.title.as_deref().unwrap_or("(untitled)"),
+        plan.chapters.len(),
+        segments,
+        characters,
+        plan.language
+    );
+    for voice in plan.voices.values() {
+        let used = plan.segments().filter(|s| s.voice == voice.key).count();
+        println!(
+            "  voice {}: {} ({} segments)",
+            voice.key,
+            voice.describe(),
+            used
+        );
+    }
+    for chapter in &plan.chapters {
+        let total = chapter.segments().count();
+        let done = chapter.segments().filter(|s| existing(&s.key)).count();
+        println!(
+            "  {:>3}. {}  ({done}/{total} rendered)",
+            chapter.index + 1,
+            chapter.title
+        );
+    }
+    // Segments with a finding from an earlier render.
+    let mut findings = 0;
+    for segment in plan.segments() {
+        let Ok(text) = std::fs::read_to_string(loaded.ws.clip_meta(&segment.key)) else {
+            continue;
+        };
+        let Ok(meta) = serde_json::from_str::<render::ClipMeta>(&text) else {
+            continue;
+        };
+        if let Some(check) = meta.check.filter(|c| c.errors() > 0) {
+            findings += 1;
+            println!(
+                "  segment {}: heard \"{}\"",
+                segment.index,
+                shorten(&check.heard, 70)
+            );
+            if !check.missing.is_empty() {
+                println!("      not heard: {}", check.missing.join(" "));
+            }
+            if !check.extra.is_empty() {
+                println!("      heard instead: {}", check.extra.join(" "));
+            }
+        }
+    }
+    if findings > 0 {
+        println!("{findings} segment(s) differ from their text.");
+    }
+    for warning in &plan.warnings {
+        println!("warning: {}", warning_text(warning));
+    }
+    Ok(())
+}
+
+fn export_cmd(args: &ExportCmd, json: bool) -> CliResult<()> {
+    let loaded = load(&args.script)?;
+    let chapters = args
+        .chapters
+        .as_deref()
+        .map(|t| chapter_list(t, loaded.plan.chapters.len()))
+        .transpose()?;
+    // Lay out again, so the export always matches the script as it is now.
+    let project = layout(&loaded)?;
+    do_export(&loaded, &project, &args.output, chapters, json)
+}
+
+fn speak_cmd(args: &SpeakArgs, json: bool) -> CliResult<()> {
+    let mut text = args.text.clone();
+    if text == "-" {
+        text.clear();
+        std::io::stdin()
+            .read_to_string(&mut text)
+            .map_err(|e| Error::io("-", e))?;
+    }
+    if text.trim().is_empty() {
+        return Err(other("nothing to speak"));
+    }
+    let language =
+        script::normalize_language(&args.lang).ok_or_else(|| other("--lang must be de or en"))?;
+    let body = match &args.style {
+        Some(style) if !style.contains(['{', '}']) => format!("{{{style}}} {text}"),
+        Some(_) => return Err(other("--style cannot contain braces")),
+        None => text,
+    };
+    let out = args
+        .output
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("speech.wav"));
+    let format = out
+        .extension()
+        .and_then(|e| e.to_str())
+        .and_then(Format::from_extension)
+        .ok_or_else(|| other("the output name must end in .wav, .m4a, .m4b or .mp3"))?;
+    // A one-off script in a scratch workspace: the same pipeline as a book.
+    let scratch = std::env::temp_dir().join(format!("symvoice-speak-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).map_err(|e| Error::io(&scratch, e))?;
+    let source = format!(
+        "---\nlanguage: {language}\nspeak_headings: false\npause:\n  start: 0ms\n  end: 0ms\n---\n\n{body}\n"
+    );
+    let result = (|| -> CliResult<()> {
+        let loaded = load_source(
+            &scratch.join("speak.voice.md"),
+            source,
+            args.voice.as_deref(),
+            None,
+        )?;
+        let options = RenderOptions {
+            verify: !args.no_verify,
+            ..RenderOptions::default()
+        };
+        let project = run_render(&loaded, &options, json)?;
+        if project.counts.missing > 0 {
+            return Err(other("not every sentence could be synthesised"));
+        }
+        let options = ExportOptions {
+            format,
+            ..ExportOptions::default()
+        };
+        let exported = export::export(&project, &loaded.ws, &out, &options)?;
+        if json {
+            print_json(&json!({"result": "spoken", "export": exported, "counts": project.counts}));
+        } else {
+            println!("wrote {} ({})", out.display(), summary(&project));
+        }
+        Ok(())
+    })();
+    let _ = std::fs::remove_dir_all(&scratch);
+    result?;
+    if args.play {
+        symvoice_core::audio::run("/usr/bin/afplay", &[out.as_os_str()])?;
+    }
+    Ok(())
+}
+
+fn import_cmd(args: &ImportArgs, json: bool) -> CliResult<()> {
+    let imported = import::import(&args.document)?;
+    let out = args.output.clone().unwrap_or_else(|| {
+        let stem = args
+            .document
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("script");
+        args.document
+            .with_file_name(format!("{}.voice.md", stem.trim_end_matches(".voice")))
+    });
+    if out == args.document {
+        return Err(other("the document is already a script; nothing to import"));
+    }
+    if out.exists() && !args.force {
+        return Err(other(format!(
+            "{} exists. Use --force to overwrite it.",
+            out.display()
+        )));
+    }
+    let voice = args
+        .voice
+        .clone()
+        .or_else(|| Config::load().ok().and_then(|c| c.defaults.voice));
+    let text = imported.script(voice.as_deref());
+    let parsed = script::parse(&text)?;
+    std::fs::write(&out, &text).map_err(|e| Error::io(&out, e))?;
+    let paragraphs = parsed
+        .blocks
+        .iter()
+        .filter(|b| matches!(b, script::Block::Paragraph(_)))
+        .count();
+    let headings = parsed
+        .blocks
+        .iter()
+        .filter(|b| matches!(b, script::Block::Heading { .. }))
+        .count();
+    if json {
+        print_json(&json!({
+            "result": "imported", "script": out, "title": imported.title, "language": imported.language,
+            "paragraphs": paragraphs, "headings": headings, "note": imported.note,
+        }));
+    } else {
+        println!(
+            "wrote {} ({paragraphs} paragraphs, {headings} headings, language {})",
+            out.display(),
+            imported.language
+        );
+        println!("note: {}", imported.note);
+        println!(
+            "Read it through, then: symvoice render \"{}\"",
+            out.display()
+        );
+    }
+    Ok(())
+}
+
+fn prepare_cmd(args: &PrepareArgs, json: bool) -> CliResult<()> {
+    if !args.expand && !args.direct {
+        return Err(other(
+            "choose --expand (write out numbers and abbreviations), --direct (add directions), or both",
+        ));
+    }
+    let config = Config::load()?;
+    let mut text = std::fs::read_to_string(&args.script).map_err(|e| Error::io(&args.script, e))?;
+    let mut chat = LlmChat::new(&config.llm, args.provider.as_deref(), args.model.as_deref())?;
+    let mut reports = Vec::new();
+    for (enabled, mode, name) in [
+        (args.expand, Mode::Expand, "expand"),
+        (args.direct, Mode::Direct, "direct"),
+    ] {
+        if !enabled {
+            continue;
+        }
+        let show = !json && std::io::stderr().is_terminal();
+        let outcome = prepare::prepare(&text, mode, &mut chat, &mut |done, of| {
+            if show {
+                eprint!("\r{name}: {done}/{of} paragraphs");
+            }
+        })?;
+        if show {
+            eprintln!();
+        }
+        text.clone_from(&outcome.text);
+        reports.push((name, outcome));
+    }
+    script::parse(&text)?;
+    let out = if args.in_place {
+        args.script.clone()
+    } else {
+        args.output.clone().unwrap_or_else(|| {
+            let name = args
+                .script
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("script.voice.md");
+            let stem = name
+                .strip_suffix(".voice.md")
+                .or_else(|| name.strip_suffix(".md"))
+                .unwrap_or(name);
+            args.script
+                .with_file_name(format!("{stem}.prepared.voice.md"))
+        })
+    };
+    std::fs::write(&out, &text).map_err(|e| Error::io(&out, e))?;
+    if json {
+        let passes: Vec<Value> = reports
+            .iter()
+            .map(|(name, o)| json!({"pass": name, "paragraphs": o.paragraphs, "changed": o.changed, "rejected": o.rejected}))
+            .collect();
+        print_json(&json!({"result": "prepared", "script": out, "passes": passes}));
+    } else {
+        for (name, outcome) in &reports {
+            println!(
+                "{name}: {} of {} paragraphs changed, {} kept because the model changed the wording",
+                outcome.changed,
+                outcome.paragraphs,
+                outcome.rejected.len()
+            );
+            for rejected in &outcome.rejected {
+                println!("  line {}: {}", rejected.line, rejected.reason);
+            }
+        }
+        println!("wrote {}", out.display());
+    }
+    Ok(())
+}
+
+fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
+    let at = match &args.what {
+        EditWhat::Pause { at, .. }
+        | EditWhat::Emphasis { at, .. }
+        | EditWhat::Style { at, .. }
+        | EditWhat::Text { at, .. }
+        | EditWhat::Speaker { at, .. } => at,
+    };
+    let loaded = load(&at.script)?;
+    let (source, script, plan) = (&loaded.source, &loaded.script, &loaded.plan);
+    let edited = match &args.what {
+        EditWhat::Pause { length, .. } => {
+            let ms = if length.eq_ignore_ascii_case("default") {
+                None
+            } else {
+                Some(
+                    script::parse_duration(length)
+                        .ok_or_else(|| other("--length is e.g. 600ms, 1.5s or default"))?,
+                )
+            };
+            edit::set_pause(source, plan, at.segment, ms)?
+        }
+        EditWhat::Emphasis { word, level, .. } => {
+            let level = match level {
+                LevelArg::None => Emphasis::None,
+                LevelArg::Moderate => Emphasis::Moderate,
+                LevelArg::Strong => Emphasis::Strong,
+            };
+            edit::set_emphasis(source, script, plan, at.segment, *word, level)?
+        }
+        EditWhat::Style { style, .. } => {
+            edit::set_style(source, script, plan, at.segment, style.as_deref())?
+        }
+        EditWhat::Text { text, .. } => edit::set_text(source, plan, at.segment, text)?,
+        EditWhat::Speaker { speaker, .. } => {
+            edit::set_speaker(source, script, plan, at.segment, speaker.as_deref())?
+        }
+    };
+    let changed = edited != *source;
+    if changed {
+        // The edited script must still be a script the same voices can read.
+        load_source(
+            &loaded.path,
+            edited.clone(),
+            at.script.voice.as_deref(),
+            at.script.work.as_deref(),
+        )?;
+        let partial = loaded.path.with_extension("md.partial");
+        std::fs::write(&partial, &edited).map_err(|e| Error::io(&partial, e))?;
+        std::fs::rename(&partial, &loaded.path).map_err(|e| Error::io(&loaded.path, e))?;
+    }
+    if json {
+        print_json(
+            &json!({"result": "edited", "script": absolute(&loaded.path), "changed": changed}),
+        );
+    } else if changed {
+        println!("changed {}", loaded.path.display());
+    } else {
+        println!("nothing to change");
+    }
+    Ok(())
+}
+
+fn find_segment(loaded: &Loaded, index: usize) -> CliResult<&plan::Segment> {
+    loaded
+        .plan
+        .segments()
+        .find(|s| s.index == index)
+        .ok_or_else(|| {
+            other(format!(
+                "there is no segment {index} (the script has {})",
+                loaded.plan.segments().count()
+            ))
+        })
+}
+
+fn retake_cmd(args: &RetakeArgs, json: bool) -> CliResult<()> {
+    let loaded = load(&args.at.script)?;
+    let segment = find_segment(&loaded, args.at.segment)?;
+    let mut takes = loaded.ws.takes()?;
+    let take = if args.reset { 0 } else { segment.take + 1 };
+    if take == 0 {
+        takes.remove(&segment.base_key);
+    } else {
+        takes.insert(segment.base_key.clone(), take);
+    }
+    loaded.ws.save_takes(&takes)?;
+    if json {
+        print_json(&json!({"result": "retake", "segment": segment.index, "take": take}));
+    } else {
+        println!(
+            "segment {} now uses take {}. Run `symvoice render` to record it.",
+            segment.index,
+            take + 1
+        );
+    }
+    Ok(())
+}
+
+fn align_cmd(args: &SegmentArgs, json: bool) -> CliResult<()> {
+    let loaded = load(&args.script)?;
+    let segment = find_segment(&loaded, args.segment)?;
+    let clip = loaded.ws.clip(&segment.key);
+    if !clip.is_file() {
+        return Err(other(format!(
+            "segment {} is not rendered yet",
+            segment.index
+        )));
+    }
+    let mut studio = Studio::new(loaded.config.clone(), Some(loaded.ws.engine_log()));
+    let words = studio
+        .ear()?
+        .align(&clip, &segment.text, &segment.language)?;
+    if json {
+        print_json(&json!({"result": "aligned", "segment": segment.index, "words": words}));
+    } else {
+        for word in &words {
+            println!("{:>7.2} {:>7.2}  {}", word.start, word.end, word.text);
+        }
+    }
+    Ok(())
+}
+
+fn version_cmd(json: bool) -> CliResult<()> {
+    let info = symaira_core_version::new(
+        "symvoice",
+        env!("CARGO_PKG_VERSION"),
+        symvoice_core::SCHEMA_VERSION as i32,
+    );
+    if json {
+        info.write(std::io::stdout())
+            .map_err(|e| other(e.to_string()))
+    } else {
+        println!("symvoice {}", info.version);
+        Ok(())
+    }
+}
+
+fn run(cli: &Cli) -> CliResult<()> {
+    let json = cli.json;
+    match &cli.command {
+        Command::Speak(args) => speak_cmd(args, json),
+        Command::Render(args) => render_cmd(args, json),
+        Command::Layout(args) => layout_cmd(args, json),
+        Command::Check(args) => check_cmd(args, json),
+        Command::Export(args) => export_cmd(args, json),
+        Command::Import(args) => import_cmd(args, json),
+        Command::Prepare(args) => prepare_cmd(args, json),
+        Command::Edit(args) => edit_cmd(args, json),
+        Command::Retake(args) => retake_cmd(args, json),
+        Command::Voice(args) => voices::run(args, json),
+        Command::Align(args) => align_cmd(args, json),
+        Command::Doctor => doctor::run(json),
+        Command::Version => version_cmd(json),
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(&cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            if cli.json {
+                print_json(&json!({"result": "error", "error": error.to_string()}));
+            } else {
+                eprintln!("symvoice: {error}");
+            }
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Starts the worker for commands that talk to it directly.
+pub(crate) fn engine(config: &Config) -> CliResult<EngineClient> {
+    let path = EngineClient::locate(config)?;
+    EngineClient::start(&path, None)
+}
+
+pub(crate) fn library_def(name: &str) -> CliResult<(VoiceDef, PathBuf)> {
+    voice::load_library_def(name, &config::voices_dir())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chapter_lists() {
+        assert_eq!(chapter_list("1,3-5", 6).unwrap(), [0, 2, 3, 4]);
+        assert_eq!(chapter_list("2, 2 ,1", 3).unwrap(), [0, 1]);
+        assert!(chapter_list("0", 3).is_err());
+        assert!(chapter_list("4", 3).is_err());
+        assert!(chapter_list("3-1", 3).is_err());
+    }
+
+    #[test]
+    fn clocks_and_shortening() {
+        assert_eq!(clock(59.6), "1:00");
+        assert_eq!(clock(3725.0), "1:02:05");
+        assert_eq!(shorten("kurz", 10), "kurz");
+        assert_eq!(shorten("ein langer Satz", 8), "ein lan…");
+    }
+
+    #[test]
+    fn command_line_is_consistent() {
+        use clap::CommandFactory;
+        Cli::command().debug_assert();
+    }
+}

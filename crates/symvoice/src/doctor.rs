@@ -1,0 +1,256 @@
+//! `symvoice doctor`: is everything in place?
+
+use std::path::PathBuf;
+
+use serde::Serialize;
+use serde_json::json;
+
+use symvoice_core::audio::has_tool;
+use symvoice_core::config::{self, Config};
+use symvoice_core::engine::EngineClient;
+use symvoice_core::voice;
+
+use crate::{CliResult, print_json};
+
+#[derive(Serialize)]
+struct Finding {
+    name: &'static str,
+    /// `ok`, `warn` (works with limits) or `fail` (the main path is blocked).
+    state: &'static str,
+    detail: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hint: Option<String>,
+}
+
+fn finding(
+    name: &'static str,
+    state: &'static str,
+    detail: impl Into<String>,
+    hint: Option<&str>,
+) -> Finding {
+    Finding {
+        name,
+        state,
+        detail: detail.into(),
+        hint: hint.map(str::to_owned),
+    }
+}
+
+/// Where the local models are cached (same rule as the worker's model loader).
+fn model_cache() -> PathBuf {
+    let root = std::env::var_os("QWEN3_CACHE_DIR")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| config::home().join("Library/Caches"), PathBuf::from);
+    root.join("qwen3-speech/models")
+}
+
+pub fn run(json: bool) -> CliResult<()> {
+    let mut findings = Vec::new();
+    let config = match Config::load() {
+        Ok(config) => {
+            let path = config::config_dir().join("config.toml");
+            let detail = if path.is_file() {
+                path.display().to_string()
+            } else {
+                format!("{} (not there yet, defaults apply)", path.display())
+            };
+            findings.push(finding("config", "ok", detail, None));
+            config
+        }
+        Err(e) => {
+            findings.push(finding(
+                "config",
+                "fail",
+                e.to_string(),
+                Some("fix or remove the file"),
+            ));
+            Config::default()
+        }
+    };
+
+    match EngineClient::locate(&config) {
+        Ok(path) => match EngineClient::start(&path, None)
+            .and_then(|mut engine| engine.hello().map(|_| engine.worker_version.clone()))
+        {
+            Ok(version) => findings.push(finding(
+                "engine",
+                "ok",
+                format!("{} (worker {version})", path.display()),
+                None,
+            )),
+            Err(e) => findings.push(finding(
+                "engine",
+                "fail",
+                e.to_string(),
+                Some("rebuild with `make install`"),
+            )),
+        },
+        Err(e) => findings.push(finding(
+            "engine",
+            "fail",
+            e.to_string(),
+            Some("run `make install` in the repository"),
+        )),
+    }
+
+    let cache = model_cache();
+    for (name, model, needed) in [
+        ("model: voice", "aufklarer/VoxCPM2-MLX-bf16", true),
+        (
+            "model: listener",
+            "aufklarer/Qwen3-ASR-0.6B-MLX-4bit",
+            false,
+        ),
+        (
+            "model: aligner",
+            "aufklarer/Qwen3-ForcedAligner-0.6B-4bit",
+            false,
+        ),
+    ] {
+        let dir = cache.join(model);
+        if dir.is_dir() {
+            findings.push(finding(name, "ok", dir.display().to_string(), None));
+        } else {
+            findings.push(finding(
+                name,
+                if needed { "fail" } else { "warn" },
+                format!("{model} is not downloaded"),
+                Some("fetch it once with the speech tools: `speech speak \"Test\" --engine voxcpm2`, `speech transcribe`, `speech align`"),
+            ));
+        }
+    }
+
+    for (tool, purpose, needed) in [
+        ("afconvert", "audio conversion", true),
+        ("ffmpeg", "chapter marks, MP3, M4B, loudness", false),
+        ("textutil", "import of Word, RTF and OpenDocument", false),
+        ("pdftotext", "import of PDF (brew install poppler)", false),
+    ] {
+        let found = has_tool(tool) || std::path::Path::new("/usr/bin").join(tool).is_file();
+        let state = if found {
+            "ok"
+        } else if needed {
+            "fail"
+        } else {
+            "warn"
+        };
+        findings.push(finding(
+            "tool",
+            state,
+            format!("{tool}: {purpose}"),
+            (!found).then_some("not found on PATH"),
+        ));
+    }
+
+    let voices_dir = config::voices_dir();
+    match voice::library_names(&voices_dir) {
+        Ok(names) if names.is_empty() => findings.push(finding(
+            "voices",
+            "warn",
+            "the voice library is empty",
+            Some("symvoice voice add <name> --ref recording.wav"),
+        )),
+        Ok(names) => {
+            let default = config.defaults.voice.clone();
+            let state = match &default {
+                Some(name) if names.contains(name) => "ok",
+                Some(_) => "fail",
+                None => "warn",
+            };
+            let hint = match state {
+                "fail" => Some("[defaults] voice names a voice that is not in the library"),
+                "warn" => {
+                    Some("set [defaults] voice in the configuration to speak without --voice")
+                }
+                _ => None,
+            };
+            findings.push(finding(
+                "voices",
+                state,
+                format!(
+                    "{} ({}), default: {}",
+                    names.len(),
+                    names.join(", "),
+                    default.as_deref().unwrap_or("none")
+                ),
+                hint,
+            ));
+        }
+        Err(e) => findings.push(finding("voices", "fail", e.to_string(), None)),
+    }
+
+    for (name, provider) in &config.providers {
+        let state = if provider.api_key.is_some()
+            || provider
+                .base_url
+                .as_deref()
+                .is_some_and(|u| u.contains("127.0.0.1") || u.contains("localhost"))
+        {
+            "ok"
+        } else {
+            "warn"
+        };
+        findings.push(finding(
+            "provider",
+            state,
+            format!(
+                "{name} ({:?}), key: {}",
+                provider.kind,
+                if provider.api_key.is_some() {
+                    "reference set"
+                } else {
+                    "none"
+                }
+            ),
+            (state == "warn").then_some("set api_key to a secret reference"),
+        ));
+    }
+    let llm = config.llm.provider.as_deref().unwrap_or("ollama");
+    findings.push(finding(
+        "llm",
+        if config.llm.model.is_some() {
+            "ok"
+        } else {
+            "warn"
+        },
+        format!(
+            "{llm}, model: {}",
+            config.llm.model.as_deref().unwrap_or("none")
+        ),
+        config
+            .llm
+            .model
+            .is_none()
+            .then_some("set [llm] model, or pass --model to `symvoice prepare`"),
+    ));
+
+    let failed = findings.iter().filter(|f| f.state == "fail").count();
+    if json {
+        print_json(&json!({"result": "doctor", "ok": failed == 0, "findings": findings}));
+    } else {
+        for f in &findings {
+            let mark = match f.state {
+                "ok" => "ok  ",
+                "warn" => "warn",
+                _ => "FAIL",
+            };
+            println!("{mark}  {:<16} {}", f.name, f.detail);
+            if let Some(hint) = &f.hint {
+                println!("      {hint}");
+            }
+        }
+        println!(
+            "{}",
+            if failed == 0 {
+                "Ready."
+            } else {
+                "Not ready: fix the FAIL lines."
+            }
+        );
+    }
+    if failed == 0 {
+        Ok(())
+    } else {
+        Err(crate::other(format!("{failed} check(s) failed")))
+    }
+}

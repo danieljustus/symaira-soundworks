@@ -1,0 +1,461 @@
+//! Export of rendered chapters: one file with chapter marks, or one per chapter.
+//!
+//! Encoding is left to FFmpeg as a separate program (chapters, tags, loudness).
+//! Without FFmpeg the system encoder still writes M4A, only without chapters.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use serde_json::json;
+
+use crate::audio;
+use crate::render::{Project, Workspace};
+use crate::{Error, Result, SAMPLE_RATE};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    /// AAC in MP4. `.m4b` is the same data, named so that players treat it as a book.
+    M4a,
+    M4b,
+    Mp3,
+    Wav,
+}
+
+impl Format {
+    #[must_use]
+    pub fn from_extension(ext: &str) -> Option<Self> {
+        match ext.to_lowercase().as_str() {
+            "m4a" => Some(Self::M4a),
+            "m4b" => Some(Self::M4b),
+            "mp3" => Some(Self::Mp3),
+            "wav" => Some(Self::Wav),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::M4a => "m4a",
+            Self::M4b => "m4b",
+            Self::Mp3 => "mp3",
+            Self::Wav => "wav",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ExportOptions {
+    pub format: Format,
+    /// Bit rate in kbit/s for AAC and MP3. Speech is mono.
+    pub bitrate: u32,
+    /// One file per chapter instead of one file with chapter marks.
+    pub split: bool,
+    /// Integrated loudness target in LUFS, e.g. -16 for podcasts. Needs FFmpeg.
+    pub lufs: Option<f32>,
+    /// Chapters to include (zero based). `None`: all.
+    pub chapters: Option<Vec<usize>>,
+}
+
+impl Default for ExportOptions {
+    fn default() -> Self {
+        Self {
+            format: Format::M4a,
+            bitrate: 96,
+            split: false,
+            lufs: None,
+            chapters: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Exported {
+    pub files: Vec<PathBuf>,
+    /// Podcast chapters file, written next to a single output with several chapters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chapters_json: Option<PathBuf>,
+    pub seconds: f64,
+    /// Remarks such as "written without chapter marks".
+    pub notes: Vec<String>,
+}
+
+struct Part {
+    title: String,
+    mix: PathBuf,
+    samples: u64,
+    number: usize,
+}
+
+fn ffmpeg_has(encoder: &str) -> bool {
+    audio::run("ffmpeg", &["-hide_banner".as_ref(), "-encoders".as_ref()]).is_ok_and(|out| {
+        String::from_utf8_lossy(&out)
+            .lines()
+            .any(|line| line.split_whitespace().nth(1) == Some(encoder))
+    })
+}
+
+/// Value for an FFMETADATA file: `=`, `;`, `#`, `\` and line breaks are escaped.
+fn meta_escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for c in value.chars() {
+        match c {
+            '=' | ';' | '#' | '\\' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '\n' | '\r' => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Line for an ffconcat list. Single quotes end the quoting, so they are spliced.
+fn concat_line(path: &Path) -> String {
+    format!(
+        "file '{}'\n",
+        path.display().to_string().replace('\'', "'\\''")
+    )
+}
+
+fn file_name(title: &str) -> String {
+    let cleaned: String = title
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | ':' | '\\' | '\0') || c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    cleaned
+        .chars()
+        .take(80)
+        .collect::<String>()
+        .trim_end_matches('.')
+        .to_owned()
+}
+
+fn codec_args(format: Format, bitrate: u32, lufs: Option<f32>) -> Vec<OsString> {
+    let mut args: Vec<OsString> = Vec::new();
+    if let Some(target) = lufs {
+        args.push("-af".into());
+        args.push(format!("loudnorm=I={target}:TP=-1.5:LRA=11").into());
+        // loudnorm works at 192 kHz internally; bring the result back.
+        args.push("-ar".into());
+        args.push(SAMPLE_RATE.to_string().into());
+    }
+    match format {
+        Format::M4a | Format::M4b => {
+            let encoder = if ffmpeg_has("aac_at") {
+                "aac_at"
+            } else {
+                "aac"
+            };
+            args.extend([
+                "-c:a".into(),
+                encoder.into(),
+                "-b:a".into(),
+                format!("{bitrate}k").into(),
+            ]);
+            args.extend(["-movflags".into(), "+faststart".into()]);
+            if format == Format::M4b {
+                args.extend(["-f".into(), "ipod".into()]);
+            }
+        }
+        Format::Mp3 => {
+            args.extend([
+                "-c:a".into(),
+                "libmp3lame".into(),
+                "-b:a".into(),
+                format!("{bitrate}k").into(),
+            ]);
+            args.extend(["-id3v2_version".into(), "3".into()]);
+        }
+        Format::Wav => args.extend(["-c:a".into(), "pcm_s16le".into()]),
+    }
+    args
+}
+
+#[allow(clippy::too_many_arguments)]
+fn encode(
+    parts: &[Part],
+    out: &Path,
+    project: &Project,
+    title: &str,
+    track: Option<(usize, usize)>,
+    options: &ExportOptions,
+    scratch: &Path,
+) -> Result<()> {
+    let list = scratch.join("concat.txt");
+    let list_text: String = std::iter::once("ffconcat version 1.0\n".to_owned())
+        // FFmpeg reads relative names relative to the list file, so they are made absolute.
+        .chain(parts.iter().map(|part| {
+            concat_line(&std::path::absolute(&part.mix).unwrap_or_else(|_| part.mix.clone()))
+        }))
+        .collect();
+    std::fs::write(&list, list_text).map_err(|e| Error::io(&list, e))?;
+
+    let mut meta = String::from(";FFMETADATA1\n");
+    let mut tag = |key: &str, value: &str| {
+        if !value.is_empty() {
+            meta.push_str(&format!("{key}={}\n", meta_escape(value)));
+        }
+    };
+    tag("title", title);
+    tag("album", project.title.as_deref().unwrap_or(title));
+    tag("artist", project.author.as_deref().unwrap_or(""));
+    tag(
+        "genre",
+        if options.format == Format::Mp3 {
+            "Podcast"
+        } else {
+            "Audiobook"
+        },
+    );
+    if let Some((number, of)) = track {
+        tag("track", &format!("{number}/{of}"));
+    }
+    if parts.len() > 1 {
+        let mut start = 0;
+        for part in parts {
+            // Exact positions: the time base is one sample.
+            meta.push_str(&format!(
+                "[CHAPTER]\nTIMEBASE=1/{SAMPLE_RATE}\nSTART={start}\nEND={}\ntitle={}\n",
+                start + part.samples,
+                meta_escape(&part.title)
+            ));
+            start += part.samples;
+        }
+    }
+    let meta_path = scratch.join("meta.txt");
+    std::fs::write(&meta_path, meta).map_err(|e| Error::io(&meta_path, e))?;
+
+    let partial = out.with_extension(format!("partial.{}", options.format.extension()));
+    let mut args: Vec<OsString> = ["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i"]
+        .map(OsString::from)
+        .to_vec();
+    args.push(list.into());
+    args.extend(["-i".into(), meta_path.into()]);
+    args.extend(
+        [
+            "-map_metadata",
+            "1",
+            "-map_chapters",
+            "1",
+            "-map",
+            "0:a",
+            "-ac",
+            "1",
+        ]
+        .map(OsString::from),
+    );
+    args.extend(codec_args(options.format, options.bitrate, options.lufs));
+    args.push(partial.clone().into());
+    let refs: Vec<&std::ffi::OsStr> = args.iter().map(OsString::as_os_str).collect();
+    audio::run("ffmpeg", &refs)?;
+    std::fs::rename(&partial, out).map_err(|e| Error::io(out, e))
+}
+
+/// Encoding without FFmpeg: plain M4A or WAV through the system converter.
+fn encode_native(
+    parts: &[Part],
+    out: &Path,
+    options: &ExportOptions,
+    scratch: &Path,
+) -> Result<()> {
+    let joined = scratch.join("joined.wav");
+    let mut mix = audio::MixWriter::create(&joined)?;
+    for part in parts {
+        let (samples, _) = audio::read_wav(&part.mix)?;
+        // The chapter mixes carry their own fades and pauses; copy them as they are.
+        for chunk in samples.chunks(1 << 16) {
+            mix.raw(chunk)?;
+        }
+    }
+    mix.finish(&scratch.join("joined.pk"))?;
+    if options.format == Format::Wav {
+        return std::fs::copy(&joined, out)
+            .map(|_| ())
+            .map_err(|e| Error::io(out, e));
+    }
+    let partial = out.with_extension("partial.m4a");
+    let bitrate = (options.bitrate * 1000).to_string();
+    audio::run(
+        "/usr/bin/afconvert",
+        &[
+            "-f".as_ref(),
+            "m4af".as_ref(),
+            "-d".as_ref(),
+            "aac".as_ref(),
+            "-b".as_ref(),
+            bitrate.as_ref(),
+            joined.as_os_str(),
+            partial.as_os_str(),
+        ],
+    )?;
+    std::fs::rename(&partial, out).map_err(|e| Error::io(out, e))
+}
+
+/// Exports the rendered chapters of a project.
+///
+/// `out` is the file to write, or the directory for `split`.
+///
+/// # Errors
+/// Returns an error when a selected chapter is not fully rendered or encoding fails.
+pub fn export(
+    project: &Project,
+    ws: &Workspace,
+    out: &Path,
+    options: &ExportOptions,
+) -> Result<Exported> {
+    let mut parts = Vec::new();
+    for chapter in &project.chapters {
+        if options
+            .chapters
+            .as_ref()
+            .is_some_and(|list| !list.contains(&chapter.index))
+        {
+            continue;
+        }
+        if chapter.counts.missing > 0 {
+            return Err(Error::Other(format!(
+                "chapter {} \"{}\" has {} segment(s) without audio. Render it first.",
+                chapter.index + 1,
+                chapter.title,
+                chapter.counts.missing
+            )));
+        }
+        let mix = ws.root().join(&chapter.dir).join("mix.wav");
+        if !mix.is_file() {
+            return Err(Error::Other(format!(
+                "{} is missing. Render the chapter first.",
+                mix.display()
+            )));
+        }
+        parts.push(Part {
+            title: chapter.title.clone(),
+            mix,
+            samples: chapter.samples,
+            number: chapter.index + 1,
+        });
+    }
+    if parts.is_empty() {
+        return Err(Error::Other("nothing to export".to_owned()));
+    }
+    let scratch = ws.root().join("export.tmp");
+    std::fs::create_dir_all(&scratch).map_err(|e| Error::io(&scratch, e))?;
+    let ffmpeg = audio::has_tool("ffmpeg");
+    let mut notes = Vec::new();
+    if !ffmpeg {
+        if options.format == Format::Mp3 || options.format == Format::M4b {
+            return Err(Error::Tool {
+                tool: "ffmpeg".to_owned(),
+                message: "not found. MP3 and M4B need FFmpeg (brew install ffmpeg); M4A and WAV work without.".to_owned(),
+            });
+        }
+        if options.lufs.is_some() {
+            notes.push("loudness target ignored: it needs FFmpeg".to_owned());
+        }
+    }
+    let seconds = crate::samples_to_seconds(parts.iter().map(|p| p.samples).sum());
+    let title = project
+        .title
+        .clone()
+        .unwrap_or_else(|| parts[0].title.clone());
+    let mut files = Vec::new();
+    let mut chapters_json = None;
+    let result = (|| -> Result<()> {
+        if options.split {
+            std::fs::create_dir_all(out).map_err(|e| Error::io(out, e))?;
+            let of = project.chapters.len();
+            for part in &parts {
+                let name = format!(
+                    "{:02} {}.{}",
+                    part.number,
+                    file_name(&part.title),
+                    options.format.extension()
+                );
+                let file = out.join(name);
+                let single = std::slice::from_ref(part);
+                if ffmpeg {
+                    encode(
+                        single,
+                        &file,
+                        project,
+                        &part.title,
+                        Some((part.number, of)),
+                        options,
+                        &scratch,
+                    )?;
+                } else {
+                    encode_native(single, &file, options, &scratch)?;
+                }
+                files.push(file);
+            }
+        } else {
+            if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
+            }
+            if ffmpeg {
+                encode(&parts, out, project, &title, None, options, &scratch)?;
+            } else {
+                encode_native(&parts, out, options, &scratch)?;
+                if parts.len() > 1 {
+                    notes.push("written without chapter marks: they need FFmpeg".to_owned());
+                }
+            }
+            files.push(out.to_owned());
+            if parts.len() > 1 {
+                let mut start = 0_u64;
+                let chapters: Vec<_> = parts
+                    .iter()
+                    .map(|part| {
+                        let entry = json!({"startTime": crate::samples_to_seconds(start), "title": part.title});
+                        start += part.samples;
+                        entry
+                    })
+                    .collect();
+                let document = json!({"version": "1.2.0", "title": title, "chapters": chapters});
+                let path = out.with_extension("chapters.json");
+                let text = serde_json::to_string_pretty(&document)
+                    .map_err(|e| Error::Other(e.to_string()))?;
+                std::fs::write(&path, text + "\n").map_err(|e| Error::io(&path, e))?;
+                chapters_json = Some(path);
+            }
+        }
+        Ok(())
+    })();
+    let _ = std::fs::remove_dir_all(&scratch);
+    result?;
+    Ok(Exported {
+        files,
+        chapters_json,
+        seconds,
+        notes,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escaping_and_names() {
+        assert_eq!(meta_escape("A=B; C#1\\x\nY"), "A\\=B\\; C\\#1\\\\x Y");
+        assert_eq!(
+            concat_line(Path::new("/a/it's.wav")),
+            "file '/a/it'\\''s.wav'\n"
+        );
+        assert_eq!(
+            file_name("Kapitel 1: Der Anfang / Teil A."),
+            "Kapitel 1 Der Anfang Teil A"
+        );
+        assert_eq!(Format::from_extension("M4B"), Some(Format::M4b));
+        assert_eq!(Format::from_extension("ogg"), None);
+    }
+}

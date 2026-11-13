@@ -1,0 +1,74 @@
+# Engine protocol, version 1
+
+`symvoice` talks to the model worker `symvoice-engine` over its standard input
+and output. Each side writes one JSON object per line. Requests are answered
+strictly in order. Diagnostics go to standard error and are never part of the
+protocol.
+
+The worker exists because the models run on MLX, which has no Rust binding.
+It keeps a model loaded between requests, so loading is paid once per run.
+
+## Start
+
+The worker prints one line when it is ready:
+
+```json
+{"event":"ready","protocol":1,"worker_version":"0.2.0"}
+```
+
+A client that reads another `protocol` number must stop and ask for a rebuild.
+
+## Requests
+
+Every request has `op` and may have `id`. The reply repeats both and carries
+`ok`. On failure `ok` is `false` and `error` holds a message.
+
+| `op` | Fields | Reply |
+|---|---|---|
+| `hello` | none | `protocol`, `worker_version`, `engines`, `ops` |
+| `load` | `engine`, `model_id`, `offline` | `load_ms`, `model_id` |
+| `synth` | see below | `out`, `sample_rate`, `samples`, `audio_seconds`, `synth_ms` |
+| `transcribe` | `audio` (absolute path), `language`, `offline` | `text`, `audio_seconds`, `listen_ms` |
+| `align` | `audio`, `text`, `language`, `offline` | `words`: list of `text`, `start`, `end` in seconds |
+| `unload` | none | |
+| `shutdown` | none | the worker exits after the reply |
+
+The worker also exits when its input ends.
+
+### `synth`
+
+| Field | Meaning |
+|---|---|
+| `text` | Text to speak. Required. |
+| `out` | Absolute path of the WAV file to write. Required. The file is written beside the target and renamed, so it is complete or absent. |
+| `engine` | `voxcpm2` (the only engine in this version). |
+| `language` | `german` or `english`. |
+| `ref_audio` | Reference recording: the timbre to clone. |
+| `prompt_audio`, `prompt_text` | Recording and its transcript to continue from. Given together or not at all. |
+| `instruct` | Direction for the delivery, or the description of a new voice when no reference is given. |
+| `timesteps`, `cfg_value`, `max_tokens`, `min_tokens` | Model settings. Defaults: 10, 2.0, 2000, 2. |
+| `seed` | Number that fixes the random choices of one synthesis. |
+| `model_id`, `offline` | Model to use and whether downloads are forbidden. |
+
+Three ways to use a voice follow from the fields:
+
+* `ref_audio` only: clone the timbre. Directions take effect.
+* `ref_audio` plus `prompt_audio` and `prompt_text`: continue the recording. Closest to the reference.
+* `instruct` only: a new voice from a description. Each call gives a different voice, so `symvoice voice add --design` records one result and uses it as the reference from then on.
+
+## Events
+
+While a model loads, the worker may print progress lines. They carry `event`
+and no `id`, and a client skips them:
+
+```json
+{"event":"progress","op":"load","fraction":0.4,"message":"Loading weights"}
+```
+
+## Two workers
+
+`symvoice` starts one worker for speaking and a second one for listening and
+aligning. The speech recogniser lowers MLX's buffer cache for the whole
+process while it is loaded. Measured on 13 November 2026 on an M4 Pro: with both
+models in one process a sentence took 188 s to synthesise, in separate
+processes 5 to 16 s.
