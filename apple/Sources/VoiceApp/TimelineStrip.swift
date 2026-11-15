@@ -1,16 +1,20 @@
+import AppKit
 import SwiftUI
 import SymairaTheme
 import VoiceKit
 
-/// Heights of the lanes of the timeline, top to bottom.
-private enum Lane {
+/// Heights of the lanes of the timeline, top to bottom. The track header uses them too.
+enum Lane {
     static let ruler: CGFloat = 20
-    static let wave: CGFloat = 96
+    static let wave: CGFloat = 112
     static let script: CGFloat = 34
     static let gap: CGFloat = 6
     static var waveTop: CGFloat { ruler + gap }
     static var scriptTop: CGFloat { waveTop + wave + gap }
     static var height: CGFloat { scriptTop + script }
+    /// How far a full-scale sample reaches from the middle of the wave lane.
+    static var reach: CGFloat { wave / 2 - 4 }
+    static var middle: CGFloat { waveTop + wave / 2 }
 }
 
 /// A pause whose length is being dragged.
@@ -20,22 +24,45 @@ private struct PauseDrag: Equatable {
     var ms: Int
 }
 
+/// What the pointer is doing in the track.
+private enum PointerMode: Equatable {
+    /// Pressed, not moved far enough to be a drag.
+    case pending
+    /// Dragging the end of a pause.
+    case pause(PauseDrag)
+    /// Selecting a range from a moment, in seconds.
+    case range(from: Double)
+}
+
+/// A pinch that started at a moment of the track.
+private struct Pinch {
+    var zoom: Double
+    var anchor: Double
+    var x: Double
+}
+
 /// The audio track of a chapter with its script underneath: the waveform, every pause with its
-/// length, and each word roughly where it is spoken. Click to select, drag the right edge of a
-/// pause to change its length.
+/// length, and each word roughly where it is spoken. As in an audio editor: click to place the
+/// cursor, drag to select a range, double-click to select a sentence, shift-click to extend,
+/// pinch to zoom. Dragging the right edge of a pause changes its length.
 struct TimelineStrip: View {
     @Environment(AppModel.self) private var model
     let chapter: LoadedChapter
-    /// Points per second.
-    @Binding var zoom: Double
 
     @State private var offset: CGFloat = 0
     @State private var viewport: CGFloat = 0
     @State private var position = ScrollPosition(x: 0)
-    @State private var drag: PauseDrag?
+    @State private var mode: PointerMode?
+    @State private var pinch: Pinch?
 
+    /// Points per second.
+    private var zoom: Double { model.zoom }
     private var samplesPerPoint: Double { Double(chapter.timeline.sampleRate) / zoom }
     private var contentWidth: CGFloat { max(1, CGFloat(Double(chapter.timeline.samples) / samplesPerPoint)) }
+
+    private var dragged: PauseDrag? {
+        if case .pause(let drag) = mode { drag } else { nil }
+    }
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -43,16 +70,22 @@ struct TimelineStrip: View {
                 .frame(width: contentWidth, height: Lane.height)
                 .contentShape(Rectangle())
                 .gesture(pointer)
+                .simultaneousGesture(magnify)
         }
         .scrollPosition($position)
-        .onScrollGeometryChange(for: [CGFloat].self) { [$0.contentOffset.x, $0.containerSize.width] } action: { _, new in
+        .onScrollGeometryChange(for: [CGFloat].self) {
+            [$0.contentOffset.x, $0.containerSize.width, $0.contentSize.width]
+        } action: { _, new in
             offset = new[0]
             viewport = new[1]
+            model.trackDidScroll(left: Double(new[0]) / zoom, width: Double(new[1]))
         }
         .background {
+            let rate = Double(chapter.timeline.sampleRate)
             let renderer = TimelineRenderer(
                 chapter: chapter, samplesPerPoint: samplesPerPoint, offset: offset, selection: model.selection,
-                finder: model.finder, dragged: drag.map { ($0.item, $0.ms) })
+                finder: model.finder, dragged: dragged.map { ($0.item, $0.ms) },
+                range: model.range.map { (Int($0.start * rate), Int($0.end * rate)) })
             Canvas { context, size in renderer.draw(&context, size) }
         }
         .overlay(alignment: .topLeading) {
@@ -60,52 +93,104 @@ struct TimelineStrip: View {
         }
         .frame(height: Lane.height)
         .focusable()
-        .onKeyPress(.space) {
-            model.player.toggle()
-            return .handled
-        }
-        .onKeyPress(.leftArrow) {
-            model.step(forward: false)
-            return .handled
-        }
-        .onKeyPress(.rightArrow) {
-            model.step(forward: true)
-            return .handled
-        }
         .onChange(of: model.selection) { _, selection in reveal(selection) }
         .onChange(of: model.player.position) { _, seconds in follow(seconds) }
+        .onChange(of: model.scrollRequest) { _, request in
+            guard let request else { return }
+            // One layout pass later: a zoom changes the width of the content in the same update.
+            DispatchQueue.main.async {
+                let width = CGFloat(Double(chapter.timeline.samples) / Double(chapter.timeline.sampleRate) * model.zoom)
+                position.scrollTo(x: max(0, min(CGFloat(request.left * model.zoom), width - viewport)))
+            }
+        }
         .accessibilityElement()
         .accessibilityLabel(L("Timeline"))
         .accessibilityValue(
             L("%@ of %@", Clock.text(seconds: model.player.position), Clock.text(seconds: chapter.timeline.seconds)))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: model.nudge(by: 5)
+            case .decrement: model.nudge(by: -5)
+            @unknown default: break
+            }
+        }
     }
 
     // MARK: Pointer
 
+    private func seconds(_ x: CGFloat) -> Double { max(0, Double(x) / zoom) }
+
     private var pointer: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                if value.translation == .zero {
-                    drag = pauseEdge(at: value.startLocation.x)
+                if mode == nil {
+                    mode = pauseEdge(at: value.startLocation.x).map { .pause($0) } ?? .pending
                 }
-                guard var current = drag, case .pause(let pause) = chapter.timeline.items[current.item] else { return }
-                current.ms = PauseLength.dragged(
-                    from: pause.ms, by: Double(value.translation.width), pointsPerSecond: zoom)
-                drag = current
+                switch mode {
+                case .pause(var drag):
+                    guard case .pause(let pause) = chapter.timeline.items[drag.item] else { return }
+                    drag.ms = PauseLength.dragged(from: pause.ms, by: Double(value.translation.width), pointsPerSecond: zoom)
+                    mode = .pause(drag)
+                case .pending:
+                    guard abs(value.translation.width) > 3 else { return }
+                    let from = seconds(value.startLocation.x)
+                    mode = .range(from: from)
+                    model.selectRange(TimeRange(from, seconds(value.location.x)))
+                case .range(let from):
+                    model.selectRange(TimeRange(from, seconds(value.location.x)))
+                case nil:
+                    break
+                }
             }
             .onEnded { value in
-                if let finished = drag {
-                    drag = nil
-                    if case .pause(let pause) = chapter.timeline.items[finished.item], pause.ms != finished.ms {
-                        model.select(finished.item, seek: false)
-                        model.setPause(afterSegment: finished.segment, ms: finished.ms)
+                let finished = mode
+                mode = nil
+                switch finished {
+                case .pause(let drag):
+                    if case .pause(let pause) = chapter.timeline.items[drag.item], pause.ms != drag.ms {
+                        model.select(drag.item, seek: false)
+                        model.setPause(afterSegment: drag.segment, ms: drag.ms)
                     }
-                    return
+                case .range:
+                    if let range = model.range, !model.player.isPlaying { model.player.seek(to: range.start) }
+                case .pending, nil:
+                    click(at: value.location.x)
                 }
-                let sample = Int(Double(value.location.x) * samplesPerPoint)
-                model.select(chapter.timeline.item(at: sample), seek: false)
-                model.player.seek(to: Double(sample) / Double(chapter.timeline.sampleRate))
             }
+    }
+
+    /// A click places the cursor and selects what is under it; shift extends a range from the
+    /// cursor, a double-click selects the whole item as a range.
+    private func click(at x: CGFloat) {
+        let moment = min(seconds(x), chapter.timeline.seconds)
+        let event = NSApp.currentEvent
+        if event?.modifierFlags.contains(.shift) == true {
+            model.selectRange(TimeRange(model.range?.start ?? model.player.position, moment))
+            return
+        }
+        let index = chapter.timeline.item(at: Int(Double(x) * samplesPerPoint))
+        if (event?.clickCount ?? 1) >= 2, let index, let span = model.span(of: index) {
+            model.select(index, seek: false)
+            model.selectRange(span)
+            model.player.seek(to: span.start)
+            return
+        }
+        model.selectRange(nil)
+        model.select(index, seek: false)
+        model.player.seek(to: moment)
+    }
+
+    private var magnify: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                if pinch == nil {
+                    pinch = Pinch(
+                        zoom: zoom, anchor: seconds(value.startLocation.x), x: Double(value.startLocation.x - offset))
+                }
+                guard let pinch else { return }
+                model.setZoom(pinch.zoom * value.magnification, keeping: pinch.anchor, at: pinch.x)
+            }
+            .onEnded { _ in pinch = nil }
     }
 
     /// The pause whose right edge is within reach of the pointer, when it can be changed.
@@ -130,7 +215,7 @@ struct TimelineStrip: View {
 
     /// Turns the page when playback leaves the visible part.
     private func follow(_ seconds: Double) {
-        guard model.player.isPlaying, viewport > 0 else { return }
+        guard model.player.isPlaying, viewport > 0, mode == nil else { return }
         let x = CGFloat(seconds * zoom)
         if x > offset + viewport - 24 || x < offset {
             position.scrollTo(x: max(0, min(x - 40, contentWidth - viewport)))
@@ -164,6 +249,8 @@ struct TimelineRenderer {
     let finder: Finder
     /// Item and length in ms of a pause that is being dragged.
     let dragged: (item: Int, ms: Int)?
+    /// Selected range in samples.
+    let range: (start: Int, end: Int)?
 
     private var timeline: Timeline { chapter.timeline }
 
@@ -186,6 +273,7 @@ struct TimelineRenderer {
             case .pause(let pause): gap(&context, pause, index: index, selected: index == selection)
             }
         }
+        selectedRange(&context, size)
         wave(&context, size)
         var taken = [ClosedRange<CGFloat>]()
         for index in first..<timeline.items.count {
@@ -243,6 +331,22 @@ struct TimelineRenderer {
             let label = context.resolve(Text(text).font(Self.font(600, size: 10.5)).foregroundStyle(color))
             if label.measure(in: rect.size).width + 10 <= rect.width {
                 context.draw(label, at: CGPoint(x: rect.minX + 5, y: rect.minY + 3), anchor: .topLeading)
+            } else if segment.status == .review || segment.status == .bad {
+                // Too narrow for the word: the mark of the overview, triangle or diamond.
+                let x = rect.midX
+                var mark = Path()
+                if segment.status == .review {
+                    mark.move(to: CGPoint(x: x, y: rect.minY - 1))
+                    mark.addLine(to: CGPoint(x: x - 4, y: rect.minY - 8))
+                    mark.addLine(to: CGPoint(x: x + 4, y: rect.minY - 8))
+                } else {
+                    mark.move(to: CGPoint(x: x, y: rect.minY - 9))
+                    mark.addLine(to: CGPoint(x: x + 4, y: rect.minY - 5))
+                    mark.addLine(to: CGPoint(x: x, y: rect.minY - 1))
+                    mark.addLine(to: CGPoint(x: x - 4, y: rect.minY - 5))
+                }
+                mark.closeSubpath()
+                context.fill(mark, with: .color(color))
             }
         }
     }
@@ -274,11 +378,30 @@ struct TimelineRenderer {
         }
     }
 
+    /// The selected range, over the wave and the words, with a line at each end.
+    private func selectedRange(_ context: inout GraphicsContext, _ size: CGSize) {
+        guard let range else { return }
+        let (left, right) = (x(range.start), x(range.end))
+        guard right >= 0, left <= size.width else { return }
+        let area = CGRect(x: left, y: Lane.waveTop, width: max(1, right - left), height: Lane.height - Lane.waveTop)
+        context.fill(Path(area), with: .color(SymairaTokens.selected.opacity(0.14)))
+        var edges = Path()
+        for at in [left, right] {
+            edges.move(to: CGPoint(x: at, y: Lane.waveTop))
+            edges.addLine(to: CGPoint(x: at, y: Lane.height))
+        }
+        context.stroke(edges, with: .color(SymairaTokens.selected), lineWidth: 1)
+    }
+
     private func wave(_ context: inout GraphicsContext, _ size: CGSize) {
         let columns = chapter.peaks.columns(
             from: Double(offset) * samplesPerPoint, samplesPerColumn: samplesPerPoint, count: Int(size.width.rounded(.up)))
-        let middle = Lane.waveTop + Lane.wave / 2
-        let reach = Lane.wave / 2 - 4
+        let middle = Lane.middle
+        let reach = Lane.reach
+        var axis = Path()
+        axis.move(to: CGPoint(x: 0, y: middle))
+        axis.addLine(to: CGPoint(x: size.width, y: middle))
+        context.stroke(axis, with: .color(SymairaTokens.line), lineWidth: 1)
         var path = Path()
         for (column, range) in columns.enumerated() where range.upperBound - range.lowerBound > 0.004 {
             let at = CGFloat(column) + 0.5

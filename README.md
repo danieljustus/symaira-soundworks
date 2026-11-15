@@ -96,12 +96,28 @@ Every command prints JSON with `--json`. The app uses exactly these commands.
 make apple-install   # builds Symaira Voice.app and copies it to /Applications
 ```
 
-**Studio** shows a chapter as a track: the waveform, every pause with its length, and the words
-under the audio. Below it the script as a list and an inspector for the selected sentence or
-pause. Click a word to stress it, drag the right edge of a pause to change its length, set a
-direction or a speaker, record a sentence again. Find steps through set pauses, stressed words
-or sentences that the listener heard differently. Every change is one `symvoice edit` on the
-script and can be undone.
+**Studio** works like an audio editor on one chapter at a time. The track shows the waveform
+with an amplitude scale, every pause with its length and the words under the audio; an overview
+of the whole chapter below it marks the sentences to review and moves the track with a click.
+Click to place the cursor, drag to select a range, double-click to select a sentence,
+shift-click to extend, pinch or ⌘+ and ⌘- to zoom, ⌘0 for the whole chapter, ⌘E for the
+selection. Transport: play and pause, stop (back to where playback started), loop the
+selection, playback speed for listening, and a level meter. Below the track the script as a
+list and an inspector for the selected range, sentence or pause: stress a word, drag the right
+edge of a pause to change its length, set a direction or a speaker, record a sentence again.
+Find steps through set pauses, stressed words or sentences that the listener heard
+differently. Every change is one `symvoice edit` on the script and can be undone. Export writes
+M4B, M4A, MP3 or WAV, all chapters or one, in one file or one per chapter, optionally to a
+loudness target.
+
+| Key | In the studio, while no text field is edited |
+| --- | --- |
+| Space | play or pause; with a selected range, play the range |
+| Shift-Space | play the selected range (or sentence) in a loop |
+| Home, End | go to the start or end (of the range, if one is selected) |
+| Left, Right | previous or next match of Find |
+| Option-Left, Option-Right | five seconds back or forward |
+| Esc | clear the selected range |
 
 **Voices** lists the library, plays a sample and adds voices. **Import** turns a document into
 a script.

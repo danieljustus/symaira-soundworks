@@ -35,6 +35,13 @@ struct RenderProgress: Equatable {
     var of = 0
 }
 
+/// Where the track should scroll to: its left edge in seconds. The serial makes two requests for
+/// the same place two changes.
+struct ScrollRequest: Equatable {
+    var left: Double
+    var serial: Int
+}
+
 /// Preference keys of the app.
 enum Preference {
     static let appearance = "voice_appearance"
@@ -62,6 +69,18 @@ public final class AppModel {
     private(set) var selection: Int?
     var finder: Finder = .everything
     var notice: Notice?
+    /// A stretch of time selected in the track, as in an audio editor. Independent of the
+    /// selected item: a range can span many sentences.
+    private(set) var range: TimeRange?
+    /// Playing a range repeats it.
+    private(set) var loops = false
+    /// Horizontal zoom of the track in points per second.
+    private(set) var zoom: Double
+    /// The part of the chapter the track shows, reported by the track.
+    private(set) var visible = TimeRange(0, 0)
+    private(set) var scrollRequest: ScrollRequest?
+    var showsExport = false
+    var exportOptions = ExportOptions()
     /// An edit is on its way to the script.
     private(set) var isApplying = false
     private(set) var progress: RenderProgress?
@@ -72,9 +91,13 @@ public final class AppModel {
     @ObservationIgnored private var renderTask: Task<Void, Never>?
     @ObservationIgnored private var started = false
     @ObservationIgnored private let defaults: UserDefaults
+    /// Width of the track in points, reported by the track.
+    @ObservationIgnored private var trackWidth: Double = 0
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        let stored = defaults.double(forKey: Preference.zoom)
+        zoom = Zoom.clamped(stored > 0 ? stored : 140)
     }
 
     var info: RenderInfo? {
@@ -141,6 +164,7 @@ public final class AppModel {
         chapterIndex = 0
         chapter = nil
         selection = nil
+        range = nil
         notice = nil
         project = .loading
         player.load(nil, keepPosition: false)
@@ -193,8 +217,15 @@ public final class AppModel {
         guard index != chapterIndex, let info, info.project.chapters.indices.contains(index) else { return }
         chapterIndex = index
         selection = nil
+        range = nil
         show(info)
     }
+
+    func previousChapter() { selectChapter(chapterIndex - 1) }
+    func nextChapter() { selectChapter(chapterIndex + 1) }
+
+    var hasPreviousChapter: Bool { chapterIndex > 0 }
+    var hasNextChapter: Bool { (info?.project.chapters.count ?? 0) > chapterIndex + 1 }
 
     // MARK: Selection and playback
 
@@ -210,6 +241,129 @@ public final class AppModel {
             let next = chapter.timeline.step(from: selection, forward: forward, finder: finder)
         else { return }
         select(next)
+    }
+
+    /// The time an item takes in the mix.
+    func span(of index: Int) -> TimeRange? {
+        guard let chapter, chapter.timeline.items.indices.contains(index) else { return nil }
+        let item = chapter.timeline.items[index]
+        let rate = Double(chapter.timeline.sampleRate)
+        return TimeRange(Double(item.start) / rate, Double(item.start + item.samples) / rate)
+    }
+
+    // MARK: Range and transport
+
+    /// Selects a stretch of time, or clears the selection with `nil`.
+    func selectRange(_ new: TimeRange?) {
+        guard let new, let chapter else {
+            range = nil
+            return
+        }
+        let clamped = new.clamped(to: chapter.timeline.seconds)
+        range = clamped.length > 0.01 ? clamped : nil
+    }
+
+    /// Space in an audio editor: pauses, or plays the selected range, or plays on from the cursor.
+    func playPause() {
+        if player.isPlaying {
+            player.pause()
+        } else if let range {
+            player.play(from: range.start, to: range.end, loop: loops)
+        } else {
+            player.toggle()
+        }
+    }
+
+    /// Plays the selected range, or the selected sentence, over and over.
+    func playLooped() {
+        if range == nil, let selection { range = span(of: selection) }
+        guard let range else { return }
+        loops = true
+        player.play(from: range.start, to: range.end, loop: true)
+    }
+
+    func toggleLoop() {
+        loops.toggle()
+        if loops, range == nil, let selection { range = span(of: selection) }
+        if player.isPlaying, let range {
+            player.play(from: range.start, to: range.end, loop: loops)
+        }
+    }
+
+    func stop() { player.stop() }
+
+    func goToStart() {
+        player.seek(to: range?.start ?? 0)
+        reveal(player.position)
+    }
+
+    func goToEnd() {
+        player.seek(to: range?.end ?? player.duration)
+        reveal(player.position)
+    }
+
+    /// Moves the cursor by a number of seconds and keeps playing if it was.
+    func nudge(by seconds: Double) {
+        let target = max(0, min(player.duration, player.position + seconds))
+        if player.isPlaying { player.play(from: target) } else { player.seek(to: target) }
+        reveal(target)
+    }
+
+    // MARK: Zoom and scrolling
+
+    /// The track tells the model what it shows.
+    func trackDidScroll(left: Double, width: Double) {
+        trackWidth = width
+        let shown = TimeRange(left, left + width / zoom)
+        if shown != visible { visible = shown }
+    }
+
+    /// Changes the zoom and keeps one moment where it is: the one under the pointer when the
+    /// pointer zooms, else the cursor when it is in view, else the middle.
+    func setZoom(_ value: Double, keeping anchor: Double? = nil, at x: Double? = nil) {
+        let new = Zoom.clamped(value)
+        let moment =
+            anchor ?? (visible.contains(player.position) ? player.position : visible.start + visible.length / 2)
+        let place = x ?? (moment - visible.start) * zoom
+        zoom = new
+        defaults.set(new, forKey: Preference.zoom)
+        requestScroll(left: Zoom.leftEdge(keeping: moment, at: place, zoom: new))
+    }
+
+    func zoomIn() { setZoom(zoom * 1.5) }
+    func zoomOut() { setZoom(zoom / 1.5) }
+
+    /// Shows the whole chapter.
+    func zoomToFit() {
+        guard let chapter, trackWidth > 0 else { return }
+        zoom = Zoom.fit(seconds: chapter.timeline.seconds, width: trackWidth)
+        defaults.set(zoom, forKey: Preference.zoom)
+        requestScroll(left: 0)
+    }
+
+    /// Shows the selected range, or the selected item, with a little room around it.
+    func zoomToSelection() {
+        guard let shown = range ?? selection.flatMap(span(of:)), trackWidth > 0 else { return }
+        let room = max(0.1, shown.length * 0.05)
+        zoom = Zoom.fit(seconds: shown.length + 2 * room, width: trackWidth)
+        defaults.set(zoom, forKey: Preference.zoom)
+        requestScroll(left: max(0, shown.start - room))
+    }
+
+    var canZoomToSelection: Bool { range != nil || selection != nil }
+
+    /// Scrolls so that a moment is in the middle of the track, when it is not in view.
+    func reveal(_ seconds: Double) {
+        guard !visible.contains(seconds) || visible.length == 0 else { return }
+        center(seconds)
+    }
+
+    func center(_ seconds: Double) {
+        requestScroll(left: max(0, seconds - visible.length / 2))
+    }
+
+    private func requestScroll(left: Double) {
+        scrollRequest = ScrollRequest(left: left, serial: (scrollRequest?.serial ?? 0) + 1)
     }
 
     /// Plays one item, with a short run-up when it is a pause.
@@ -366,19 +520,41 @@ public final class AppModel {
         return Notice(message: L("Rendered. Every sentence matches its text."), tone: .positive)
     }
 
-    func export(format: String) {
+    /// Asks where the export goes and writes it with the options of the export sheet: a file,
+    /// or a folder when every chapter gets its own file.
+    func export() {
         guard let client, let script, let info else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.init(filenameExtension: format) ?? .audio]
-        panel.nameFieldStringValue =
-            (info.project.title ?? script.deletingPathExtension().lastPathComponent) + "." + format
-        panel.directoryURL = script.deletingLastPathComponent()
-        guard panel.runModal() == .OK, let output = panel.url else { return }
+        let options = exportOptions
+        let format = options.format.rawValue
+        showsExport = false
+        let output: URL
+        if options.split {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.canCreateDirectories = true
+            panel.prompt = L("Export Here")
+            panel.message = L("Choose a folder for one file per chapter.")
+            panel.directoryURL = script.deletingLastPathComponent()
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            output = url
+        } else {
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.init(filenameExtension: format) ?? .audio]
+            var name = info.project.title ?? script.deletingPathExtension().lastPathComponent
+            if let chapter = options.chapter, info.project.chapters.indices.contains(chapter) {
+                name += " – " + info.project.chapters[chapter].title
+            }
+            panel.nameFieldStringValue = name + "." + format
+            panel.directoryURL = script.deletingLastPathComponent()
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            output = url
+        }
         isApplying = true
         Task {
             defer { isApplying = false }
             do {
-                try await client.export(script: script, to: output, format: format)
+                try await client.export(script: script, to: output, options: options)
                 notice = Notice(message: L("Exported %@.", output.lastPathComponent), tone: .positive)
             } catch {
                 notice = Notice(message: describe(error), tone: .critical)

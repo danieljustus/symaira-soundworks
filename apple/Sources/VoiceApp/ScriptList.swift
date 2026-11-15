@@ -54,6 +54,11 @@ struct ScriptList: View {
             }
             .contextMenu {
                 Button(L("Play Sentence")) { model.play(item: index) }
+                Button(L("Play Sentence in a Loop")) {
+                    model.select(index)
+                    model.selectRange(model.span(of: index))
+                    model.playLooped()
+                }
                 Button(L("Record Again")) { model.retake(segment: segment.index) }
             }
         case .pause(let pause):

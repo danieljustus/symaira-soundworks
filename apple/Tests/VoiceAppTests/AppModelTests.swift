@@ -182,3 +182,42 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         #expect(model.client?.executable.path != "/nonexistent/symvoice")
     }
 }
+
+@MainActor
+@Test func aRangeIsSelectedZoomedToAndForgottenWithItsChapter() async throws {
+    let stage = try Stage()
+    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    let model = AppModel(defaults: stage.defaults)
+    model.start()
+    try await eventually("the chapter is shown") { model.chapter != nil }
+
+    // A range is kept inside the chapter (1.2 s) and is never empty.
+    model.selectRange(TimeRange(0.9, 5))
+    #expect(model.range == TimeRange(0.9, 1.2))
+    model.selectRange(TimeRange(0.5, 0.5))
+    #expect(model.range == nil)
+
+    // The track reports 300 points; the whole chapter then takes 250 points per second.
+    model.trackDidScroll(left: 0, width: 300)
+    model.zoomToFit()
+    #expect(model.zoom == 250)
+    #expect(model.scrollRequest?.left == 0)
+
+    // Zoom to a range: 0.4 s with 0.1 s of room on each side fill the track.
+    model.selectRange(TimeRange(0.2, 0.6))
+    model.zoomToSelection()
+    #expect(abs(model.zoom - 500) < 0.001)
+    #expect(abs((model.scrollRequest?.left ?? -1) - 0.1) < 0.001)
+    // The zoom is remembered for the next start.
+    #expect(abs(stage.defaults.double(forKey: Preference.zoom) - 500) < 0.001)
+
+    // Looping without a range takes the selected sentence.
+    model.selectRange(nil)
+    model.select(0)
+    model.toggleLoop()
+    #expect(model.loops)
+    #expect(model.range == TimeRange(0, 1))
+
+    model.selectChapter(1)
+    #expect(model.range == nil)
+}

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import SymairaTheme
 import VoiceKit
@@ -10,7 +11,8 @@ import VoiceKit
 // States: no tool (error with the way to Settings), no script (empty with Open Script),
 //         reading (loading), script cannot be read (error with Retry).
 // Density: workbench over the full width: audio track on top, script and inspector below.
-// Platform: macOS workspace. Keys: voice_zoom, voice_last_script.
+// Platform: macOS workspace. Keys: voice_zoom, voice_last_script. Transport keys of an audio editor
+//           (Space, Shift-Space, Home, End, arrows, Esc) while no text field is edited.
 
 /// The workbench: the audio of a chapter as a track, its script underneath, and an inspector for
 /// the selected sentence or pause.
@@ -74,38 +76,39 @@ private struct ActionBar: View {
     var body: some View {
         let player = model.player
         SymairaIconButton(player.isPlaying ? L("Pause Playback") : L("Play"), icon: player.isPlaying ? .pause : .play) {
-            player.toggle()
+            model.playPause()
         }
-        .help(player.isPlaying ? L("Pause Playback") : L("Play"))
+        .help(player.isPlaying ? L("Pause Playback (Space)") : L("Play (Space)"))
         .disabled(player.duration == 0)
-        Text("\(Clock.text(seconds: player.position, tenths: true)) / \(Clock.text(seconds: player.duration))")
-            .font(SymairaTypography.body.monospacedDigit())
-            .foregroundStyle(SymairaTokens.ink2)
-            .frame(minWidth: 104, alignment: .leading)
-        if let chapters = model.info?.project.chapters, chapters.count > 1 {
-            SymairaFilterMenu(
-                L("Chapter"),
-                selection: Binding(get: { model.chapterIndex }, set: { model.selectChapter($0) }),
-                options: chapters.map { (value: $0.index, label: "\($0.index + 1). \($0.title)") })
+        SymairaIconButton(L("Stop"), icon: .stop) { model.stop() }
+            .help(L("Stop and go back to where playback started"))
+            .disabled(player.duration == 0)
+        HStack(alignment: .firstTextBaseline, spacing: SymairaSpacing.xSmall) {
+            Text(Clock.text(seconds: player.position, tenths: true))
+                .font(SymairaTypography.readout)
+                .foregroundStyle(SymairaTokens.ink)
+            Text("/ \(Clock.text(seconds: player.duration, tenths: true))")
+                .font(SymairaTypography.caption.monospacedDigit())
+                .foregroundStyle(SymairaTokens.ink3)
+        }
+        .frame(minWidth: 132, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: SymairaSpacing.medium) {
+                loop
+                speed
+                LevelMeter(player: player)
+            }
+            HStack(spacing: SymairaSpacing.medium) {
+                loop
+                speed
+            }
+            loop
         }
         Spacer(minLength: SymairaSpacing.medium)
-        Menu {
-            Button(L("M4A with Chapter Marks…")) { model.export(format: "m4a") }
-            Button(L("M4B Audiobook…")) { model.export(format: "m4b") }
-            Button(L("MP3…")) { model.export(format: "mp3") }
-            Button(L("WAV…")) { model.export(format: "wav") }
-        } label: {
-            // A menu label shows only text and images (ICON-4); one row, or each becomes a button.
-            HStack(spacing: SymairaSpacing.xSmall) {
-                Text(L("Export"))
-                Image(symairaIcon: .expand, size: 14)
-            }
-        }
-        .menuStyle(.button)
-        .symairaButtonStyle(.secondary)
-        .fixedSize()
-        .accessibilityLabel(L("Export"))
-        .disabled(model.isRendering || model.isApplying)
+        Button(L("Export…")) { model.showsExport = true }
+            .symairaButtonStyle(.secondary)
+            .disabled(model.isRendering || model.isApplying)
         if model.isRendering {
             Button(L("Stop Rendering")) { model.stopRendering() }
                 .symairaButtonStyle(.primary)
@@ -117,11 +120,29 @@ private struct ActionBar: View {
                 .disabled(model.isApplying)
         }
     }
+
+    private var loop: some View {
+        Toggle(L("Loop"), isOn: Binding(get: { model.loops }, set: { _ in model.toggleLoop() }))
+            .toggleStyle(.symairaSwitch)
+            .fixedSize()
+            .help(L("Repeat the selected range while it plays (Shift-Space)"))
+    }
+
+    private var speed: some View {
+        SymairaFilterMenu(
+            L("Speed"),
+            selection: Binding(get: { model.player.rate }, set: { model.player.setRate($0) }),
+            options: [0.75, 1, 1.25, 1.5, 2].map {
+                (value: $0, label: $0.formatted(.number.precision(.fractionLength(0...2))) + "×")
+            }
+        )
+        .fixedSize()
+        .help(L("Playback speed for listening. The exported audio is not changed."))
+    }
 }
 
 private struct Workbench: View {
     @Environment(AppModel.self) private var model
-    @AppStorage(Preference.zoom) private var zoom = 140.0
     let info: RenderInfo
 
     var body: some View {
@@ -145,6 +166,14 @@ private struct Workbench: View {
             }
             if let chapter = model.chapter {
                 HStack(spacing: SymairaSpacing.small) {
+                    if let chapters = model.info?.project.chapters, chapters.count > 1 {
+                        SymairaFilterMenu(
+                            L("Chapter"),
+                            selection: Binding(get: { model.chapterIndex }, set: { model.selectChapter($0) }),
+                            options: chapters.map { (value: $0.index, label: "\($0.index + 1). \($0.title)") }
+                        )
+                        .fixedSize()
+                    }
                     SymairaSegmentedControl(
                         L("Find"), selection: $model.finder,
                         options: [
@@ -154,22 +183,39 @@ private struct Workbench: View {
                             (value: Finder.review, label: L("Review")),
                         ]
                     )
-                    .frame(maxWidth: 460)
+                    .frame(maxWidth: 420)
                     SymairaIconButton(L("Previous Match"), icon: .back) { model.step(forward: false) }
-                        .help(L("Previous Match"))
+                        .help(L("Previous Match (Left Arrow)"))
                     SymairaIconButton(L("Next Match"), icon: .forward) { model.step(forward: true) }
-                        .help(L("Next Match"))
-                    Spacer()
-                    Text(L("Word positions are estimated"))
-                        .symairaText(.caption)
-                        .foregroundStyle(SymairaTokens.ink3)
-                    SymairaIconButton(L("Zoom Out"), icon: .zoomOut) { zoom = max(8, zoom / 1.5) }
-                        .help(L("Zoom Out"))
-                    SymairaIconButton(L("Zoom In"), icon: .zoomIn) { zoom = min(480, zoom * 1.5) }
-                        .help(L("Zoom In"))
+                        .help(L("Next Match (Right Arrow)"))
+                    Spacer(minLength: SymairaSpacing.medium)
+                    Button(L("Whole Chapter")) { model.zoomToFit() }
+                        .symairaButtonStyle(.secondary)
+                        .help(L("Show the whole chapter (⌘0)"))
+                    Button(L("Selection")) { model.zoomToSelection() }
+                        .symairaButtonStyle(.secondary)
+                        .disabled(!model.canZoomToSelection)
+                        .help(
+                            model.canZoomToSelection
+                                ? L("Show the selection (⌘E)") : L("Select a range or a sentence to zoom to it."))
+                    SymairaIconButton(L("Zoom Out"), icon: .zoomOut) { model.zoomOut() }
+                        .help(L("Zoom Out (⌘-)"))
+                    SymairaIconButton(L("Zoom In"), icon: .zoomIn) { model.zoomIn() }
+                        .help(L("Zoom In (⌘+)"))
                 }
-                TimelineStrip(chapter: chapter, zoom: $zoom)
-                    .symairaCard(padding: SymairaSpacing.small)
+                VStack(alignment: .leading, spacing: SymairaSpacing.small) {
+                    HStack(spacing: 0) {
+                        TrackHeader()
+                        TimelineStrip(chapter: chapter)
+                    }
+                    HStack(spacing: 0) {
+                        Color.clear.frame(width: TrackHeader.width, height: 1)
+                        OverviewStrip(chapter: chapter)
+                    }
+                    SymairaFormDivider()
+                    SelectionReadout()
+                }
+                .symairaCard(padding: SymairaSpacing.small)
                 HStack(alignment: .top, spacing: SymairaSpacing.medium) {
                     ScriptList(chapter: chapter)
                     Inspector(chapter: chapter, voices: info.project.voices)
@@ -179,5 +225,30 @@ private struct Workbench: View {
                 SymairaLoadingState(L("Reading chapter…"))
             }
         }
+        .background(TransportKeys { code, modifiers in key(code, modifiers) })
+        .sheet(isPresented: $model.showsExport) {
+            ExportSheet().environment(model)
+        }
+    }
+
+    /// Keys of an audio editor; see `TransportKeys`.
+    private func key(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard model.chapter != nil else { return false }
+        let flags = modifiers.subtracting([.function, .numericPad, .capsLock])
+        switch (code, flags) {
+        case (49, []): model.playPause()
+        case (49, [.shift]): model.playLooped()
+        case (115, []): model.goToStart()
+        case (119, []): model.goToEnd()
+        case (123, []): model.step(forward: false)
+        case (124, []): model.step(forward: true)
+        case (123, [.option]): model.nudge(by: -5)
+        case (124, [.option]): model.nudge(by: 5)
+        case (53, []):
+            guard model.range != nil else { return false }
+            model.selectRange(nil)
+        default: return false
+        }
+        return true
     }
 }

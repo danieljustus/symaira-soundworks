@@ -12,6 +12,10 @@ struct Inspector: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
+                if let range = model.range {
+                    RangeInspector(range: range, chapter: chapter)
+                    SymairaFormDivider()
+                }
                 switch model.selectedItem {
                 case .segment(let segment):
                     // Built anew when the sentence changes, so its fields never show an old text.
@@ -36,6 +40,40 @@ struct Inspector: View {
         }
         .symairaCard(padding: SymairaSpacing.medium)
         .disabled(model.isApplying || model.isRendering)
+    }
+}
+
+/// The selected stretch of time: where it lies, what it spans, and what one does with it.
+private struct RangeInspector: View {
+    @Environment(AppModel.self) private var model
+    let range: TimeRange
+    let chapter: LoadedChapter
+
+    var body: some View {
+        let rate = Double(chapter.timeline.sampleRate)
+        let sentences = chapter.timeline.items.filter {
+            guard case .segment(let segment) = $0 else { return false }
+            let (start, end) = (Double(segment.start) / rate, Double(segment.start + segment.samples) / rate)
+            return end > range.start && start < range.end
+        }.count
+        SectionLabel(L("Selected Range"))
+        Text("\(Clock.text(seconds: range.start, tenths: true)) – \(Clock.text(seconds: range.end, tenths: true))")
+            .font(SymairaTypography.bodyMedium.monospacedDigit())
+            .foregroundStyle(SymairaTokens.ink)
+        Text(
+            sentences == 1
+                ? L("%@ long, touches 1 sentence.", Clock.text(seconds: range.length, tenths: true))
+                : L("%@ long, touches %d sentences.", Clock.text(seconds: range.length, tenths: true), sentences)
+        )
+        .symairaText(.caption)
+        .foregroundStyle(SymairaTokens.ink2)
+        HStack {
+            Button(L("Play in a Loop")) { model.playLooped() }
+                .symairaButtonStyle(.secondary)
+            Button(L("Clear")) { model.selectRange(nil) }
+                .symairaButtonStyle(.secondary)
+                .help(L("Clear Selection (Esc)"))
+        }
     }
 }
 

@@ -30,6 +30,26 @@ public struct VoiceAppScene: Scene {
                 Button(L("Reload Script")) { Task { await model.reload() } }
                     .keyboardShortcut("r", modifiers: .command)
                     .disabled(model.script == nil)
+                Divider()
+                Button(L("Zoom In")) { model.zoomIn() }
+                    .keyboardShortcut("+", modifiers: .command)
+                    .disabled(model.chapter == nil)
+                Button(L("Zoom Out")) { model.zoomOut() }
+                    .keyboardShortcut("-", modifiers: .command)
+                    .disabled(model.chapter == nil)
+                Button(L("Show Whole Chapter")) { model.zoomToFit() }
+                    .keyboardShortcut("0", modifiers: .command)
+                    .disabled(model.chapter == nil)
+                Button(L("Zoom to Selection")) { model.zoomToSelection() }
+                    .keyboardShortcut("e", modifiers: .command)
+                    .disabled(!model.canZoomToSelection)
+                Divider()
+                Button(L("Previous Chapter")) { model.previousChapter() }
+                    .keyboardShortcut("[", modifiers: .command)
+                    .disabled(!model.hasPreviousChapter)
+                Button(L("Next Chapter")) { model.nextChapter() }
+                    .keyboardShortcut("]", modifiers: .command)
+                    .disabled(!model.hasNextChapter)
             }
             CommandMenu(L("Studio")) {
                 Button(L("Render")) { model.render() }
@@ -42,15 +62,49 @@ public struct VoiceAppScene: Scene {
                     .keyboardShortcut(".", modifiers: .command)
                     .disabled(!model.isRendering)
                 Divider()
-                Button(model.player.isPlaying ? L("Pause Playback") : L("Play")) { model.player.toggle() }
+                Button(L("Export…")) { model.showsExport = true }
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
+                    .disabled(model.info == nil || model.isRendering || model.isApplying)
+            }
+            // Plain keys (Space, Home, End, arrows) work in the studio as in an audio editor; the
+            // menu carries modified shortcuts so that typing in a text field is never taken over.
+            CommandMenu(L("Transport")) {
+                Button(model.player.isPlaying ? L("Pause Playback") : L("Play")) { model.playPause() }
                     .keyboardShortcut("p", modifiers: [.command, .option])
                     .disabled(model.chapter == nil)
+                Button(L("Stop")) { model.stop() }
+                    .disabled(model.chapter == nil)
+                Button(L("Play Selection in a Loop")) { model.playLooped() }
+                    .keyboardShortcut("l", modifiers: [.command, .option])
+                    .disabled(!model.canZoomToSelection)
+                Toggle(L("Loop"), isOn: Binding(get: { model.loops }, set: { _ in model.toggleLoop() }))
+                    .keyboardShortcut("l", modifiers: .command)
+                Divider()
+                Button(L("Go to Start")) { model.goToStart() }
+                    .keyboardShortcut(.home, modifiers: .command)
+                    .disabled(model.chapter == nil)
+                Button(L("Go to End")) { model.goToEnd() }
+                    .keyboardShortcut(.end, modifiers: .command)
+                    .disabled(model.chapter == nil)
+                Button(L("Back 5 Seconds")) { model.nudge(by: -5) }
+                    .disabled(model.chapter == nil)
+                Button(L("Forward 5 Seconds")) { model.nudge(by: 5) }
+                    .disabled(model.chapter == nil)
+                Divider()
                 Button(L("Next Match")) { model.step(forward: true) }
                     .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
                     .disabled(model.chapter == nil)
                 Button(L("Previous Match")) { model.step(forward: false) }
                     .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
                     .disabled(model.chapter == nil)
+                Button(L("Clear Selection")) { model.selectRange(nil) }
+                    .disabled(model.range == nil)
+                Divider()
+                Picker(L("Speed"), selection: Binding(get: { model.player.rate }, set: { model.player.setRate($0) })) {
+                    ForEach([0.75, 1, 1.25, 1.5, 2], id: \.self) { rate in
+                        Text(rate.formatted(.number.precision(.fractionLength(0...2))) + "×").tag(rate)
+                    }
+                }
             }
         }
 

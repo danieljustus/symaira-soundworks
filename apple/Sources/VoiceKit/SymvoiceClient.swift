@@ -103,9 +103,8 @@ public struct SymvoiceClient: Sendable {
         return stream(arguments)
     }
 
-    public func export(script: URL, to output: URL, format: String) async throws {
-        _ = try await run(
-            Ignored.self, ["export", script.path, "--output", output.path, "--format", format], timeout: 3600)
+    public func export(script: URL, to output: URL, options: ExportOptions) async throws {
+        _ = try await run(Ignored.self, options.arguments(script: script, output: output), timeout: 3600)
     }
 
     /// Turns a document into a script next to it and returns the script.
