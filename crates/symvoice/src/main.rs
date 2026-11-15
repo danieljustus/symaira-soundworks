@@ -75,6 +75,8 @@ enum Command {
     Voice(voices::VoiceArgs),
     /// Find where each word of a rendered segment is spoken
     Align(SegmentArgs),
+    /// List, or with --yes remove, clips the script no longer uses
+    Clean(CleanArgs),
     /// Check that everything needed is in place
     Doctor,
     /// Print the version
@@ -91,6 +93,16 @@ struct ScriptArgs {
     /// Workspace directory (default: <script name>.symvoice next to the script)
     #[arg(long)]
     work: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct CleanArgs {
+    /// Give the same --voice as for rendering, or every clip counts as unused.
+    #[command(flatten)]
+    script: ScriptArgs,
+    /// Remove them. Undoing an edit afterwards means synthesising that sentence again.
+    #[arg(long)]
+    yes: bool,
 }
 
 #[derive(Args, Clone)]
@@ -113,12 +125,19 @@ struct OutputArgs {
     /// One file per chapter instead of one file with chapter marks
     #[arg(long)]
     split: bool,
-    /// Bit rate in kbit/s for m4a, m4b and mp3
-    #[arg(long, default_value_t = 96)]
-    bitrate: u32,
+    /// Bit rate in kbit/s for m4a, m4b and mp3 (default 96, 192 with --acx)
+    #[arg(long)]
+    bitrate: Option<u32>,
     /// Loudness target in LUFS, e.g. -16 for podcasts (needs FFmpeg)
     #[arg(long, allow_hyphen_values = true)]
     lufs: Option<f32>,
+    /// Highest true peak in dBTP with --lufs
+    #[arg(long, allow_hyphen_values = true, default_value_t = export::DEFAULT_PEAK)]
+    peak: f32,
+    /// What Audible (ACX) asks for: one MP3 per chapter, 192 kbit/s, 44.1 kHz, -20 LUFS,
+    /// peaks below -3 dB. --format, --bitrate, --lufs and --peak still change it.
+    #[arg(long)]
+    acx: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -466,30 +485,69 @@ fn output_options(
         .and_then(|p| p.extension())
         .and_then(|e| e.to_str())
         .and_then(Format::from_extension);
+    let base = if output.acx {
+        export::ACX
+    } else {
+        ExportOptions::default()
+    };
     let format = output
         .format
         .map(Format::from)
         .or(from_name)
-        .unwrap_or(Format::M4a);
+        .unwrap_or(base.format);
+    let split = output.split || base.split;
     let stem = loaded.ws.root().with_extension("");
-    let path = match (&output.output, output.split) {
+    let path = match (&output.output, split) {
         (Some(path), _) => path.clone(),
         (None, true) => stem,
         (None, false) => stem.with_extension(format.extension()),
     };
-    if !(16..=320).contains(&output.bitrate) {
+    let bitrate = output.bitrate.unwrap_or(base.bitrate);
+    if !(16..=320).contains(&bitrate) {
         return Err(other("--bitrate must be between 16 and 320"));
+    }
+    if !(-9.0..=0.0).contains(&output.peak) {
+        return Err(other("--peak must be between -9 and 0 dBTP"));
     }
     Ok((
         path,
         ExportOptions {
             format,
-            bitrate: output.bitrate,
-            split: output.split,
-            lufs: output.lufs,
+            bitrate,
+            split,
+            lufs: output.lufs.or(base.lufs),
+            peak: if output.acx && output.peak == export::DEFAULT_PEAK {
+                base.peak
+            } else {
+                output.peak
+            },
+            sample_rate: base.sample_rate,
             chapters,
         },
     ))
+}
+
+/// What ACX asks for beyond the levels, checked against the script and the chapters.
+fn acx_notes(pauses: &script::Pauses, project: &Project) -> Vec<String> {
+    let mut notes = Vec::new();
+    if !(500..=1000).contains(&pauses.start) || !(1000..=5000).contains(&pauses.end) {
+        notes.push(format!(
+            "ACX asks for 0.5 to 1 s of room tone at the start of each file and 1 to 5 s at the end; \
+             this script has {} ms and {} ms. Set `pause: start: 700ms` and `end: 2s` in its head.",
+            pauses.start, pauses.end
+        ));
+    }
+    for chapter in &project.chapters {
+        if chapter.seconds > 120.0 * 60.0 {
+            notes.push(format!(
+                "ACX allows at most 120 minutes per file; chapter {} \"{}\" is {:.0} minutes.",
+                chapter.index + 1,
+                chapter.title,
+                chapter.seconds / 60.0
+            ));
+        }
+    }
+    notes
 }
 
 fn do_export(
@@ -500,7 +558,12 @@ fn do_export(
     json: bool,
 ) -> CliResult<()> {
     let (path, options) = output_options(loaded, output, chapters)?;
-    let exported = export::export(project, &loaded.ws, &path, &options)?;
+    let mut exported = export::export(project, &loaded.ws, &path, &options)?;
+    if output.acx {
+        exported
+            .notes
+            .extend(acx_notes(&loaded.script.meta.pauses, project));
+    }
     if json {
         print_json(&json!({"result": "exported", "export": exported}));
     } else {
@@ -676,6 +739,43 @@ fn layout_cmd(args: &LayoutArgs, json: bool) -> CliResult<()> {
     } else {
         out!("{}", summary(&project));
         out!("workspace: {}", loaded.ws.root().display());
+    }
+    Ok(())
+}
+
+fn clean_cmd(args: &CleanArgs, json: bool) -> CliResult<()> {
+    let loaded = load(&args.script)?;
+    let unused = render::unused_clips(&loaded.plan, &loaded.ws)?;
+    let bytes: u64 = unused
+        .iter()
+        .filter_map(|p| std::fs::metadata(p).ok())
+        .map(|m| m.len())
+        .sum();
+    if args.yes {
+        for path in &unused {
+            std::fs::remove_file(path).map_err(|e| Error::io(path, e))?;
+        }
+    }
+    let clips = unused
+        .iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "wav"))
+        .count();
+    if json {
+        print_json(&json!({
+            "result": if args.yes { "removed" } else { "unused" },
+            "files": unused.len(),
+            "clips": clips,
+            "bytes": bytes,
+        }));
+    } else if unused.is_empty() {
+        out!("every clip is in use");
+    } else {
+        let size = bytes as f64 / 1_000_000.0;
+        if args.yes {
+            out!("removed {clips} unused clip(s), {size:.1} MB");
+        } else {
+            out!("{clips} unused clip(s), {size:.1} MB. Run again with --yes to remove them.");
+        }
     }
     Ok(())
 }
@@ -1134,6 +1234,7 @@ fn run(cli: &Cli) -> CliResult<()> {
         Command::Retake(args) => retake_cmd(args, json),
         Command::Voice(args) => voices::run(args, json),
         Command::Align(args) => align_cmd(args, json),
+        Command::Clean(args) => clean_cmd(args, json),
         Command::Doctor => doctor::run(json),
         Command::Version => version_cmd(json),
     }

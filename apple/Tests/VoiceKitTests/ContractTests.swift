@@ -103,7 +103,8 @@ private func timeline() throws -> Timeline {
         #expect(frames.first?.start == segment.start + segment.lead)
         #expect(frames.last?.end == segment.start + segment.samples - segment.trail)
         for (a, b) in zip(frames, frames.dropFirst()) {
-            #expect(a.end == b.start)
+            // A measured pause can lie between two words.
+            #expect(a.end <= b.start)
             #expect(a.start < a.end)
         }
     }

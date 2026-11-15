@@ -271,6 +271,16 @@
         }
       }
     },
+    "Audible (ACX)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audible (ACX)"
+          }
+        }
+      }
+    },
     "Audiobook with chapter marks, for Apple Books and most players.": {
       "localizations": {
         "de": {
@@ -1101,6 +1111,16 @@
         }
       }
     },
+    "One MP3 per chapter, 192 kbit/s, 44.1 kHz, −20 LUFS, peaks below −3 dB.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine MP3 pro Kapitel, 192 kbit/s, 44,1 kHz, −20 LUFS, Spitzen unter −3 dB."
+          }
+        }
+      }
+    },
     "One file with chapter marks.": {
       "localizations": {
         "de": {
@@ -1627,6 +1647,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Im Skript gesetzt, nach Satz %d."
+          }
+        }
+      }
+    },
+    "Sets everything below to what Audible asks for.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stellt alles darunter so ein, wie Audible es verlangt."
           }
         }
       }
@@ -2277,6 +2307,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "−19 LUFS, Hörbuch"
+          }
+        }
+      }
+    },
+    "−20 LUFS, Audible": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "−20 LUFS, Audible"
           }
         }
       }

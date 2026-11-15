@@ -45,6 +45,22 @@ impl Format {
     }
 }
 
+/// True peak ceiling with a loudness target, in dBTP.
+pub const DEFAULT_PEAK: f32 = -1.5;
+
+/// What ACX (Audible) asks of a file: MP3 at 192 kbit/s or more, 44.1 kHz, peaks at or
+/// below -3 dB, an RMS level between -23 and -18 dB. -20 LUFS with a ceiling of -3.5 dBTP
+/// meets the levels for narration; room tone and file lengths are up to the script.
+pub const ACX: ExportOptions = ExportOptions {
+    format: Format::Mp3,
+    bitrate: 192,
+    split: true,
+    lufs: Some(-20.0),
+    peak: -3.5,
+    sample_rate: Some(44_100),
+    chapters: None,
+};
+
 #[derive(Clone, Debug)]
 pub struct ExportOptions {
     pub format: Format,
@@ -54,6 +70,10 @@ pub struct ExportOptions {
     pub split: bool,
     /// Integrated loudness target in LUFS, e.g. -16 for podcasts. Needs FFmpeg.
     pub lufs: Option<f32>,
+    /// Highest true peak in dBTP when a loudness target is set.
+    pub peak: f32,
+    /// Sample rate of the file, when it should differ from the 48 kHz of the mix. Needs FFmpeg.
+    pub sample_rate: Option<u32>,
     /// Chapters to include (zero based). `None`: all.
     pub chapters: Option<Vec<usize>>,
 }
@@ -65,6 +85,8 @@ impl Default for ExportOptions {
             bitrate: 96,
             split: false,
             lufs: None,
+            peak: DEFAULT_PEAK,
+            sample_rate: None,
             chapters: None,
         }
     }
@@ -140,14 +162,23 @@ fn file_name(title: &str) -> String {
         .to_owned()
 }
 
-fn codec_args(format: Format, bitrate: u32, lufs: Option<f32>) -> Vec<OsString> {
+fn codec_args(options: &ExportOptions) -> Vec<OsString> {
+    let (format, bitrate) = (options.format, options.bitrate);
     let mut args: Vec<OsString> = Vec::new();
-    if let Some(target) = lufs {
+    if let Some(target) = options.lufs {
         args.push("-af".into());
-        args.push(format!("loudnorm=I={target}:TP=-1.5:LRA=11").into());
+        args.push(format!("loudnorm=I={target}:TP={}:LRA=11", options.peak).into());
+    }
+    if options.lufs.is_some() || options.sample_rate.is_some() {
         // loudnorm works at 192 kHz internally; bring the result back.
         args.push("-ar".into());
-        args.push(SAMPLE_RATE.to_string().into());
+        args.push(
+            options
+                .sample_rate
+                .unwrap_or(SAMPLE_RATE)
+                .to_string()
+                .into(),
+        );
     }
     match format {
         Format::M4a | Format::M4b => {
@@ -254,7 +285,7 @@ fn encode(
         ]
         .map(OsString::from),
     );
-    args.extend(codec_args(options.format, options.bitrate, options.lufs));
+    args.extend(codec_args(options));
     args.push(partial.clone().into());
     let refs: Vec<&std::ffi::OsStr> = args.iter().map(OsString::as_os_str).collect();
     audio::run("ffmpeg", &refs)?;
@@ -360,6 +391,9 @@ pub fn export(
         }
         if options.lufs.is_some() {
             notes.push("loudness target ignored: it needs FFmpeg".to_owned());
+        }
+        if options.sample_rate.is_some() {
+            notes.push("sample rate ignored: it needs FFmpeg".to_owned());
         }
     }
     let seconds = crate::samples_to_seconds(parts.iter().map(|p| p.samples).sum());

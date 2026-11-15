@@ -48,4 +48,13 @@ import Testing
                 "export", "/b/buch.voice.md", "--output", "/b/out", "--format", "wav", "--lufs", "-19", "--split",
                 "--chapters", "3",
             ])
+    // ACX fixes what Audible asks for; the tool adds the peak ceiling and sample rate.
+    var acx = ExportOptions()
+    acx.acx = true
+    #expect(
+        acx.arguments(script: script, output: URL(fileURLWithPath: "/b/out"))
+            == [
+                "export", "/b/buch.voice.md", "--output", "/b/out", "--format", "mp3", "--bitrate", "192", "--lufs",
+                "-20", "--split", "--acx",
+            ])
 }

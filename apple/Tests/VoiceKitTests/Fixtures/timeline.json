@@ -59,7 +59,14 @@
         "word_error": 0.0,
         "missing": [],
         "extra": []
-      }
+      },
+      "words": [
+        {
+          "token": 0,
+          "start": 8020,
+          "end": 43843
+        }
+      ]
     },
     {
       "type": "pause",
@@ -170,7 +177,54 @@
         "missing": [],
         "extra": []
       },
-      "pace": 0.35807175925925927
+      "pace": 0.06856693262411348,
+      "words": [
+        {
+          "token": 0,
+          "start": 12929,
+          "end": 21315
+        },
+        {
+          "token": 1,
+          "start": 21315,
+          "end": 57654
+        },
+        {
+          "token": 2,
+          "start": 57654,
+          "end": 74425
+        },
+        {
+          "token": 3,
+          "start": 74425,
+          "end": 85607
+        },
+        {
+          "token": 4,
+          "start": 85607,
+          "end": 107969
+        },
+        {
+          "token": 5,
+          "start": 112769,
+          "end": 132713
+        },
+        {
+          "token": 6,
+          "start": 132713,
+          "end": 142686
+        },
+        {
+          "token": 7,
+          "start": 142686,
+          "end": 152658
+        },
+        {
+          "token": 8,
+          "start": 152658,
+          "end": 167616
+        }
+      ]
     },
     {
       "type": "pause",
@@ -329,7 +383,84 @@
         "missing": [],
         "extra": []
       },
-      "pace": 0.3470333333333333
+      "pace": 0.06348170731707317,
+      "words": [
+        {
+          "token": 0,
+          "start": 3576,
+          "end": 21762
+        },
+        {
+          "token": 1,
+          "start": 21762,
+          "end": 28582
+        },
+        {
+          "token": 2,
+          "start": 28582,
+          "end": 39948
+        },
+        {
+          "token": 3,
+          "start": 39948,
+          "end": 55861
+        },
+        {
+          "token": 4,
+          "start": 59271,
+          "end": 68364
+        },
+        {
+          "token": 5,
+          "start": 68364,
+          "end": 93371
+        },
+        {
+          "token": 6,
+          "start": 93371,
+          "end": 102464
+        },
+        {
+          "token": 7,
+          "start": 102464,
+          "end": 134290
+        },
+        {
+          "token": 8,
+          "start": 134290,
+          "end": 145656
+        },
+        {
+          "token": 9,
+          "start": 174456,
+          "end": 184987
+        },
+        {
+          "token": 10,
+          "start": 184987,
+          "end": 200784
+        },
+        {
+          "token": 11,
+          "start": 200784,
+          "end": 211315
+        },
+        {
+          "token": 12,
+          "start": 211315,
+          "end": 221846
+        },
+        {
+          "token": 13,
+          "start": 221846,
+          "end": 232378
+        },
+        {
+          "token": 14,
+          "start": 232378,
+          "end": 253440
+        }
+      ]
     },
     {
       "type": "pause",
@@ -440,7 +571,54 @@
         "missing": [],
         "extra": []
       },
-      "pace": 0.30597453703703703
+      "pace": 0.07649363425925926,
+      "words": [
+        {
+          "token": 0,
+          "start": 1261,
+          "end": 11321
+        },
+        {
+          "token": 1,
+          "start": 11321,
+          "end": 24734
+        },
+        {
+          "token": 2,
+          "start": 24734,
+          "end": 38147
+        },
+        {
+          "token": 3,
+          "start": 38147,
+          "end": 61619
+        },
+        {
+          "token": 4,
+          "start": 66649,
+          "end": 80062
+        },
+        {
+          "token": 5,
+          "start": 80062,
+          "end": 93475
+        },
+        {
+          "token": 6,
+          "start": 93475,
+          "end": 106888
+        },
+        {
+          "token": 7,
+          "start": 106888,
+          "end": 120301
+        },
+        {
+          "token": 8,
+          "start": 127021,
+          "end": 133442
+        }
+      ]
     },
     {
       "type": "pause",
@@ -591,7 +769,79 @@
         "missing": [],
         "extra": []
       },
-      "pace": 0.3233764880952381
+      "pace": 0.07421755464480875,
+      "words": [
+        {
+          "token": 0,
+          "start": 7239,
+          "end": 15479
+        },
+        {
+          "token": 1,
+          "start": 15479,
+          "end": 34706
+        },
+        {
+          "token": 2,
+          "start": 34706,
+          "end": 40199
+        },
+        {
+          "token": 3,
+          "start": 48439,
+          "end": 53932
+        },
+        {
+          "token": 4,
+          "start": 62172,
+          "end": 75906
+        },
+        {
+          "token": 5,
+          "start": 75906,
+          "end": 97879
+        },
+        {
+          "token": 6,
+          "start": 97879,
+          "end": 108866
+        },
+        {
+          "token": 7,
+          "start": 108866,
+          "end": 119852
+        },
+        {
+          "token": 8,
+          "start": 119852,
+          "end": 125346
+        },
+        {
+          "token": 9,
+          "start": 133586,
+          "end": 155559
+        },
+        {
+          "token": 10,
+          "start": 162279,
+          "end": 175252
+        },
+        {
+          "token": 11,
+          "start": 175252,
+          "end": 196008
+        },
+        {
+          "token": 12,
+          "start": 196008,
+          "end": 206386
+        },
+        {
+          "token": 13,
+          "start": 206386,
+          "end": 224548
+        }
+      ]
     },
     {
       "type": "pause",
@@ -663,7 +913,29 @@
         "word_error": 0.0,
         "missing": [],
         "extra": []
-      }
+      },
+      "words": [
+        {
+          "token": 0,
+          "start": 3118,
+          "end": 16512
+        },
+        {
+          "token": 1,
+          "start": 16512,
+          "end": 46648
+        },
+        {
+          "token": 2,
+          "start": 46648,
+          "end": 66739
+        },
+        {
+          "token": 3,
+          "start": 66739,
+          "end": 83481
+        }
+      ]
     },
     {
       "type": "pause",
@@ -731,7 +1003,24 @@
         "word_error": 0.0,
         "missing": [],
         "extra": []
-      }
+      },
+      "words": [
+        {
+          "token": 0,
+          "start": 1482,
+          "end": 22978
+        },
+        {
+          "token": 1,
+          "start": 22978,
+          "end": 49847
+        },
+        {
+          "token": 2,
+          "start": 49847,
+          "end": 82091
+        }
+      ]
     },
     {
       "type": "pause",
@@ -793,7 +1082,24 @@
         "word_error": 0.0,
         "missing": [],
         "extra": []
-      }
+      },
+      "words": [
+        {
+          "token": 0,
+          "start": 1934,
+          "end": 11954
+        },
+        {
+          "token": 1,
+          "start": 11954,
+          "end": 26983
+        },
+        {
+          "token": 2,
+          "start": 26983,
+          "end": 42013
+        }
+      ]
     },
     {
       "type": "pause",

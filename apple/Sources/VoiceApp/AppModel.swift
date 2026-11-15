@@ -554,8 +554,12 @@ public final class AppModel {
         Task {
             defer { isApplying = false }
             do {
-                try await client.export(script: script, to: output, options: options)
-                notice = Notice(message: L("Exported %@.", output.lastPathComponent), tone: .positive)
+                let notes = try await client.export(script: script, to: output, options: options)
+                let done = L("Exported %@.", output.lastPathComponent)
+                notice =
+                    notes.isEmpty
+                    ? Notice(message: done, tone: .positive)
+                    : Notice(message: ([done] + notes).joined(separator: " "), tone: .informative)
             } catch {
                 notice = Notice(message: describe(error), tone: .critical)
             }

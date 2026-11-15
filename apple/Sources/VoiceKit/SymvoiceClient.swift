@@ -103,8 +103,13 @@ public struct SymvoiceClient: Sendable {
         return stream(arguments)
     }
 
-    public func export(script: URL, to output: URL, options: ExportOptions) async throws {
-        _ = try await run(Ignored.self, options.arguments(script: script, output: output), timeout: 3600)
+    /// Writes the export and returns the remarks of the tool, e.g. what ACX still asks for.
+    public func export(script: URL, to output: URL, options: ExportOptions) async throws -> [String] {
+        struct Answer: Decodable {
+            struct Export: Decodable { var notes: [String] }
+            var export: Export
+        }
+        return try await run(Answer.self, options.arguments(script: script, output: output), timeout: 3600).export.notes
     }
 
     /// Turns a document into a script next to it and returns the script.

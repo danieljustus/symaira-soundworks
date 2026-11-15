@@ -22,6 +22,7 @@ use crate::plan::{Chapter, Item, Pause, Plan, Segment, Takes, uses_prompt};
 use crate::script::Warning;
 use crate::synth::{Synth, SynthRequest};
 use crate::verify::{self, Check};
+use crate::words::{self, WordTime};
 use crate::{Error, Result, SAMPLE_RATE, SCHEMA_VERSION, ms_to_samples, samples_to_seconds};
 
 /// A sentence is only judged by its pace when it has at least this many letters.
@@ -215,6 +216,9 @@ pub enum TimelineItem {
         /// again, -0.3 is 30 % faster.
         #[serde(skip_serializing_if = "Option::is_none")]
         pace_off: Option<f64>,
+        /// Where each word is spoken, in samples from the start of the segment.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        words: Vec<WordTime>,
     },
     Pause {
         start: u64,
@@ -512,6 +516,37 @@ fn stored(segment: &Segment, ws: &Workspace) -> Option<ClipMeta> {
     Some(meta)
 }
 
+/// Files in the clip store that the plan does not use: clips of old wordings and
+/// takes, and attempts left behind by a render that was stopped. Undoing an edit
+/// after removing them costs a new synthesis.
+///
+/// # Errors
+/// Returns an error when the clip store cannot be read.
+pub fn unused_clips(plan: &Plan, ws: &Workspace) -> Result<Vec<PathBuf>> {
+    let dir = ws.root().join("clips");
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(Error::io(&dir, e)),
+    };
+    let used: std::collections::BTreeSet<&str> = plan.segments().map(|s| s.key.as_str()).collect();
+    let mut unused = Vec::new();
+    for entry in entries {
+        let path = entry.map_err(|e| Error::io(&dir, e))?.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        // `<key>.wav`, `<key>.json`, `<key>.try<n>.wav`: the key ends at the first dot.
+        let key = name.split('.').next().unwrap_or(name);
+        let attempt = name.contains(".try");
+        if attempt || !used.contains(key) {
+            unused.push(path);
+        }
+    }
+    unused.sort();
+    Ok(unused)
+}
+
 /// A rendered segment that is worth a second listen.
 #[derive(Clone, Debug, Serialize)]
 pub struct Finding {
@@ -627,6 +662,9 @@ fn assemble(
                         (meta.lead, meta.trail, &samples)
                     };
                     mix.clip(used)?;
+                    let inner = words::gaps(used, lead as usize, used.len() - trail as usize);
+                    let words =
+                        words::place(&segment.tokens, used.len() as u64, lead, trail, &inner);
                     let usual_pace = usual.get(&segment.voice).copied();
                     let status = status_of(meta, usual_pace);
                     counts.add(status);
@@ -640,6 +678,7 @@ fn assemble(
                         check: meta.check.clone(),
                         pace: meta.pace(),
                         pace_off: pace_off(meta, usual_pace),
+                        words,
                     });
                 } else {
                     // Room for the missing clip, so everything after it keeps a plausible position.
@@ -657,6 +696,7 @@ fn assemble(
                         check: None,
                         pace: None,
                         pace_off: None,
+                        words: Vec::new(),
                     });
                 }
             }
@@ -1041,6 +1081,40 @@ pub(crate) mod tests {
         assert_eq!(timeline["samples"], position);
         let (mix, _) = audio::read_wav(&ws.chapter_dir(0).join("mix.wav")).unwrap();
         assert_eq!(mix.len() as u64, position);
+    }
+
+    #[test]
+    fn unused_clips_are_those_the_plan_no_longer_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, plan, ws) = fixture(dir.path(), "Eins. Zwei.\n");
+        let mut tone = Tone::new();
+        render(
+            &plan,
+            &ws,
+            &mut tone,
+            &RenderOptions::default(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(unused_clips(&plan, &ws).unwrap().is_empty());
+        let clips = ws.root().join("clips");
+        std::fs::write(clips.join("0123abcd.wav"), b"old").unwrap();
+        std::fs::write(clips.join("0123abcd.json"), b"{}").unwrap();
+        let key = &plan.segments().next().unwrap().key;
+        std::fs::write(clips.join(format!("{key}.try1.wav")), b"left over").unwrap();
+        let unused = unused_clips(&plan, &ws).unwrap();
+        let names: Vec<String> = unused
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "0123abcd.json",
+                "0123abcd.wav",
+                format!("{key}.try1.wav").as_str()
+            ]
+        );
     }
 
     #[test]

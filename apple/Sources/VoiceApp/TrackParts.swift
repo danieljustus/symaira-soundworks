@@ -318,12 +318,25 @@ struct ExportSheet: View {
             primary: { model.export() }
         ) {
             SymairaFormSection(L("File")) {
+                SymairaFormRow(
+                    L("Audible (ACX)"),
+                    description: options.acx
+                        ? L("One MP3 per chapter, 192 kbit/s, 44.1 kHz, −20 LUFS, peaks below −3 dB.")
+                        : L("Sets everything below to what Audible asks for.")
+                ) {
+                    Toggle(isOn: $model.exportOptions.acx) { EmptyView() }
+                        .toggleStyle(.symairaSwitch)
+                        .accessibilityLabel(L("Audible (ACX)"))
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                }
+                SymairaFormDivider()
                 SymairaFormRow(L("Format"), description: formatDescription(options.format)) {
                     SymairaSegmentedControl(
                         L("Format"), selection: $model.exportOptions.format,
                         options: [(.m4b, "M4B"), (.m4a, "M4A"), (.mp3, "MP3"), (.wav, "WAV")]
                     )
                     .frame(width: 240)
+                    .disabled(options.acx)
                 }
                 SymairaFormDivider()
                 SymairaFormRow(
@@ -334,7 +347,7 @@ struct ExportSheet: View {
                     SymairaFilterMenu(
                         L("Bit Rate"), selection: $model.exportOptions.bitrate,
                         options: [64, 96, 128, 192].map { (value: $0, label: L("%d kbit/s", $0)) })
-                    .disabled(!options.format.takesBitrate)
+                    .disabled(!options.format.takesBitrate || options.acx)
                 }
             }
             SymairaFormSection(
@@ -351,7 +364,9 @@ struct ExportSheet: View {
                             (value: 0.0, label: L("As Rendered")), (value: -16.0, label: L("−16 LUFS, Podcast")),
                             (value: -19.0, label: L("−19 LUFS, Audiobook")),
                             (value: -23.0, label: L("−23 LUFS, Broadcast")),
+                            (value: -20.0, label: L("−20 LUFS, Audible")),
                         ])
+                    .disabled(options.acx)
                 }
             }
             SymairaFormSection(L("Chapters")) {
@@ -376,6 +391,7 @@ struct ExportSheet: View {
                 ) {
                     Toggle(isOn: $model.exportOptions.split) { EmptyView() }
                         .toggleStyle(.symairaSwitch)
+                        .disabled(options.acx)
                         .accessibilityLabel(L("One File per Chapter"))
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                 }

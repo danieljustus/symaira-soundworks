@@ -83,6 +83,13 @@ public struct ExportOptions: Equatable, Sendable {
     public var split = false
     /// Zero based chapter; `nil` exports all.
     public var chapter: Int?
+    /// What Audible (ACX) asks for. Fixes format, bit rate, loudness and one file per chapter.
+    public var acx = false {
+        didSet {
+            guard acx else { return }
+            (format, bitrate, lufs, split) = (.mp3, 192, -20, true)
+        }
+    }
 
     public init() {}
 
@@ -92,6 +99,7 @@ public struct ExportOptions: Equatable, Sendable {
         if format.takesBitrate { arguments += ["--bitrate", String(bitrate)] }
         if let lufs { arguments += ["--lufs", String(format: "%g", lufs)] }
         if split { arguments.append("--split") }
+        if acx { arguments.append("--acx") }
         if let chapter { arguments += ["--chapters", String(chapter + 1)] }
         return arguments
     }

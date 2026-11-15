@@ -83,9 +83,10 @@ Am Montagmorgen stand das Projekt bereits auf der Kippe.
 | `layout` | lays out what is rendered, without synthesising |
 | `edit` | changes one pause, stress, direction, sentence or speaker in the script |
 | `retake` | records one sentence again |
-| `export` | writes m4a, m4b, mp3 or wav, as one file with chapters or one file per chapter |
+| `export` | writes m4a, m4b, mp3 or wav, as one file with chapters or one file per chapter; `--acx` for Audible |
 | `voice` | manages the voice library |
-| `align` | finds where each word of a sentence is spoken |
+| `align` | asks the forced aligner where each word of a sentence is spoken (see Limits) |
+| `clean` | lists clips the script no longer uses; `--yes` removes them |
 | `doctor` | checks the setup |
 
 Every command prints JSON with `--json`. The app uses exactly these commands.
@@ -108,7 +109,16 @@ edge of a pause to change its length, set a direction or a speaker, record a sen
 Find steps through set pauses, stressed words or sentences that the listener heard
 differently. Every change is one `symvoice edit` on the script and can be undone. Export writes
 M4B, M4A, MP3 or WAV, all chapters or one, in one file or one per chapter, optionally to a
-loudness target.
+loudness target, or everything at once as Audible (ACX) asks for it.
+
+## Audible (ACX)
+
+`symvoice export buch.voice.md --acx` writes one MP3 per chapter at 192 kbit/s and 44.1 kHz,
+normalised to -20 LUFS with peaks below -3.5 dBTP. Measured on a 17-minute chapter: -20.3 LUFS,
+RMS -20.8 dB, peak -4.1 dB, so within ACX's -23 to -18 dB RMS and -3 dB peak. ACX also asks
+for 0.5 to 1 s of room tone at the start of a file and 1 to 5 s at the end, and at most 120
+minutes per file; the export says when the script does not meet that (`pause: start:` and
+`end:` in its head).
 
 | Key | In the studio, while no text field is edited |
 | --- | --- |
@@ -136,8 +146,10 @@ Decisions are recorded in [docs/adr](docs/adr), what was looked at before buildi
 
 ## Limits
 
-- Word positions in the track are estimated from the length of the words. `symvoice align`
-  measures them; the app does not use that yet.
+- Word positions in the track are estimated: the speech of a sentence is shared out by the
+  length of its words, anchored at the pauses measured in the clip. The forced aligner behind
+  `symvoice align` (Qwen3-ForcedAligner 0.6B, 4 bit) was 0.3 to 0.6 s off at those pauses in
+  real clips, the estimate about 0.1 s, so the track does not use the aligner.
 - How clearly a stressed word is heard depends on the voice model. With VoxCPM2 the stress is
   asked for in the instruction to the model, which worked in a small measurement
   ([docs/research.md](docs/research.md)) and is not guaranteed for every sentence.
@@ -145,8 +157,9 @@ Decisions are recorded in [docs/adr](docs/adr), what was looked at before buildi
   timbre only, which can sound slightly different (`symvoice check` says where).
 - Cloud voices (OpenAI-compatible, ElevenLabs) are written against the published interfaces and
   tested for the requests they send, not against the services themselves.
-- Dragging a pause in the track is tested as logic, not yet by hand in the running app.
-- The app has no icon yet and is not sandboxed ([ADR 0003](docs/adr/0003-app-drives-the-command-line.md)).
+- The app icon is provisional: the approved Symaira S without a Voice mark, as in Symaira
+  Learning, until a Voice icon is approved.
+- The app is not sandboxed ([ADR 0003](docs/adr/0003-app-drives-the-command-line.md)).
 
 ## Development
 

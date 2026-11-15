@@ -20,6 +20,7 @@ Pauses are silence in the mix, never part of a clip.
 - Rendering again only speaks what has no clip. Changing a pause speaks nothing.
 - Undoing an edit finds the old clip again.
 - Stress and directions are part of the hash: changing them means a new take of that sentence.
-- Old clips stay in the workspace until it is removed; there is no cleanup yet.
+- Old clips stay in the workspace so that undo is free; `symvoice clean --yes` removes the
+  ones the script no longer uses, after which undoing costs a new synthesis.
 - Sentence by sentence, the model does not hear the sentence before. The settings that were
   approved by ear were made this way; prosody across sentences is not attempted.

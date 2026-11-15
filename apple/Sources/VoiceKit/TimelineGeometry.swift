@@ -78,35 +78,10 @@ extension Timeline {
 }
 
 extension SegmentItem {
-    /// Where each word probably sits: the speech between the silent edges of the clip is shared
-    /// out by the length of the words, with a breath after punctuation.
-    ///
-    /// ponytail: an estimate, not a measurement. `symvoice align` measures word times with a
-    /// forced aligner; storing those at render time would make this exact.
+    /// Where each word is spoken in the chapter mix, as `symvoice` placed it: shared out by
+    /// length between the pauses it measured in the clip.
     public func wordFrames() -> [WordFrame] {
-        let speechStart = start + min(lead, samples)
-        let speechEnd = max(speechStart, start + samples - trail)
-        let weights = tokens.map { token -> Double in
-            let letters = Double(token.text.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.count)
-            let breath: Double =
-                switch token.text.last {
-                case ".", "!", "?", ":", ";", "…": 3
-                case ",", "–": 1.5
-                default: 0
-                }
-            return max(1, letters) + 1 + breath
-        }
-        let total = weights.reduce(0, +)
-        guard total > 0 else { return [] }
-        var frames = [WordFrame]()
-        var passed = 0.0
-        for (i, weight) in weights.enumerated() {
-            let from = speechStart + Int(Double(speechEnd - speechStart) * passed / total)
-            passed += weight
-            let to = speechStart + Int(Double(speechEnd - speechStart) * passed / total)
-            frames.append(WordFrame(token: i, start: from, end: to))
-        }
-        return frames
+        (words ?? []).map { WordFrame(token: $0.token, start: start + $0.start, end: start + $0.end) }
     }
 }
 

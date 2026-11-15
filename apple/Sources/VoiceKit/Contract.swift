@@ -110,9 +110,19 @@ public struct SegmentItem: Decodable, Sendable, Equatable, Identifiable {
     /// Set when the pace is unusual for the voice: 0.5 is half as slow again, -0.3 is 30 %
     /// faster.
     public var paceOff: Double?
+    /// Where each word is spoken, from `symvoice` (absent in timelines from before 0.2).
+    public var words: [WordTime]?
 
     public var id: Int { index }
     public var isHeading: Bool { kind == "heading" }
+}
+
+/// A word and where it is spoken, in samples from the start of its segment.
+public struct WordTime: Decodable, Sendable, Equatable {
+    /// Index into the tokens of the segment.
+    public var token: Int
+    public var start: Int
+    public var end: Int
 }
 
 public struct PauseItem: Decodable, Sendable, Equatable {
