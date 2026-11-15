@@ -155,9 +155,6 @@ struct LevelMeter: View {
 
     var body: some View {
         HStack(spacing: SymairaSpacing.xSmall) {
-            Text(L("Level"))
-                .font(SymairaTypography.label)
-                .foregroundStyle(SymairaTokens.ink3)
             ZStack(alignment: .leading) {
                 Capsule()
                     .fill(SymairaTokens.raised)
@@ -172,14 +169,12 @@ struct LevelMeter: View {
                     .opacity(player.isPlaying ? 1 : 0)
             }
             .frame(width: width, height: 6)
-            Text(player.isPlaying ? Level.text(db: player.peak) : "–")
-                .font(SymairaTypography.caption.monospacedDigit())
-                .foregroundStyle(SymairaTokens.ink2)
-                .frame(width: 48, alignment: .leading)
-            Text(L("Clip"))
-                .font(SymairaTypography.micro)
-                .foregroundStyle(SymairaTokens.critical)
-                .opacity(player.isPlaying && Level.clips(db: player.peak) ? 1 : 0)
+            // The peak in numbers; the word Clip in its place when a peak reaches full scale.
+            let clips = player.isPlaying && Level.clips(db: player.peak)
+            Text(clips ? L("Clip") : player.isPlaying ? Level.text(db: player.peak) : L("– dB"))
+                .font(clips ? SymairaTypography.micro : SymairaTypography.caption.monospacedDigit())
+                .foregroundStyle(clips ? SymairaTokens.critical : SymairaTokens.ink2)
+                .frame(width: 66, alignment: .leading)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L("Level"))
