@@ -24,6 +24,9 @@ targets:
     platform: macOS
     sources:
       - path: App/SymairaVoice
+      # Provisional: the approved K1v2 umbrella package Symaira-S-R1, unmodified, as in
+      # symaira-learning. Replace it with an approved Voice icon; never redraw it here.
+      - path: App/AppIcon.icon
     dependencies:
       - package: SymairaVoicePackages
         product: VoiceApp
@@ -32,6 +35,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.symaira.voice
         PRODUCT_NAME: Symaira Voice
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.music
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: App/SymairaVoice/Info.plist
       properties:
@@ -41,6 +45,7 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSApplicationCategoryType: public.app-category.music
+        CFBundleIconName: AppIcon
         ITSAppUsesNonExemptEncryption: false
         # The app is not sandboxed (docs/adr/0003): it starts the symvoice tool, which writes its
         # workspace next to the script and keeps voices under ~/.config/symvoice.

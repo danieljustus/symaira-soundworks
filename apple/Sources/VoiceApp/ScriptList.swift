@@ -6,6 +6,7 @@ import VoiceKit
 /// pause between them with its length. The finder narrows the rows to what is being looked for.
 struct ScriptList: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let chapter: LoadedChapter
 
     var body: some View {
@@ -29,7 +30,9 @@ struct ScriptList: View {
             }
             .onChange(of: model.selection) { _, selection in
                 guard let selection else { return }
-                withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(selection, anchor: .center) }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                    proxy.scrollTo(selection, anchor: .center)
+                }
             }
         }
         .symairaCard(padding: SymairaSpacing.small)
