@@ -16,6 +16,10 @@ public struct VoiceAppScene: Scene {
                 .frame(minWidth: 1000, minHeight: 640)
                 .onAppear { appearance.apply() }
                 .onChange(of: appearance) { _, new in new.apply() }
+                // Text typed in the last moment before quitting is saved, not lost.
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                    model.saveTextNow()
+                }
         }
         .symairaWorkspaceWindow()
         .defaultSize(width: 1320, height: 860)
@@ -23,6 +27,11 @@ public struct VoiceAppScene: Scene {
             SymairaCommands(
                 destinations: Destination.allCases.map { (value: $0, label: $0.label) }, selection: $model.destination)
             CommandGroup(replacing: .newItem) {
+                Button(L("Create Script…")) {
+                    model.destination = .studio
+                    model.showsNewScript = true
+                }
+                .keyboardShortcut("n", modifiers: .command)
                 Button(L("Open Script…")) { model.chooseScript() }
                     .keyboardShortcut("o", modifiers: .command)
             }
@@ -52,7 +61,8 @@ public struct VoiceAppScene: Scene {
                     .disabled(!model.hasNextChapter)
             }
             CommandMenu(L("Studio")) {
-                Button(L("Render")) { model.render() }
+                // In the text view this saves the text first.
+                Button(L("Render")) { Task { await model.saveAndRender() } }
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(model.info == nil || model.isRendering)
                 Button(L("Render This Chapter")) { model.render(wholeScript: false) }

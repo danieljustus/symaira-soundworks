@@ -131,6 +131,8 @@ pub struct Voice {
     /// Everything that changes the sound of this voice, hashed. Part of every
     /// clip key, so a changed reference never reuses old clips.
     pub fingerprint: String,
+    /// The library voice behind the name; `None` for a voice defined in the script.
+    pub library: Option<String>,
 }
 
 impl Voice {
@@ -332,6 +334,7 @@ pub fn resolve(key: &str, def: &VoiceDef, base: &Path, config: &Config) -> Resul
         style: def.style.clone().filter(|s| !s.trim().is_empty()),
         language,
         fingerprint: hex::encode(&hasher.finalize()[..16]),
+        library: None,
     })
 }
 
@@ -430,11 +433,17 @@ impl<'a> VoiceBook<'a> {
                 Some(VoiceSpec::Inline(def)) => resolve(&key, def, &self.script_dir, self.config)?,
                 Some(VoiceSpec::Library(library)) => {
                     let (def, dir) = load_library_def(library, &self.voices_dir)?;
-                    resolve(&key, &def, &dir, self.config)?
+                    Voice {
+                        library: Some(library.clone()),
+                        ..resolve(&key, &def, &dir, self.config)?
+                    }
                 }
                 None => {
                     let (def, dir) = load_library_def(&key, &self.voices_dir)?;
-                    resolve(&key, &def, &dir, self.config)?
+                    Voice {
+                        library: Some(key.clone()),
+                        ..resolve(&key, &def, &dir, self.config)?
+                    }
                 }
             };
             self.resolved.insert(key.clone(), voice);

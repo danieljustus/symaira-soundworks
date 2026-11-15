@@ -27,6 +27,8 @@ public struct ChapterInfo: Decodable, Sendable, Equatable, Identifiable {
 public struct VoiceInfo: Decodable, Sendable, Equatable, Identifiable {
     public var key: String
     public var description: String
+    /// The library voice behind the name; absent for a voice defined in the script.
+    public var library: String?
 
     public var id: String { key }
 }
@@ -181,6 +183,28 @@ public struct Timeline: Decodable, Sendable, Equatable {
     public var peakBucket: Int
     public var counts: Counts
     public var items: [TimelineItem]
+}
+
+/// Who speaks in a script and with which voice, from `symvoice cast`. Read from the script
+/// alone, so it is there even while a speaker has no voice and the script cannot be laid out.
+public struct CastInfo: Decodable, Sendable, Equatable {
+    public struct Speaker: Decodable, Sendable, Equatable, Identifiable {
+        public var name: String
+        /// Library voice the name stands for, if any.
+        public var voice: String?
+        /// `head` (named in the script), `library` (a library voice of that name),
+        /// `inline` (defined in the script) or `missing`.
+        public var source: String
+        public var ready: Bool
+
+        public var id: String { name.lowercased() }
+    }
+
+    /// Voice for everything without a speaker mark.
+    public var `default`: String?
+    public var speakers: [Speaker]
+    /// Names of all library voices.
+    public var library: [String]
 }
 
 public struct VoiceEntry: Decodable, Sendable, Equatable, Identifiable {

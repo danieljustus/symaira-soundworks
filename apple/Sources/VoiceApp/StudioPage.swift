@@ -8,8 +8,9 @@ import VoiceKit
 // Job: turn the open script into audio. Primary action: Render.
 // Data: `symvoice layout` for the overview, then timeline.json, mix.pk and mix.wav of the open
 //       chapter from the workspace next to the script. Read again after every edit and render.
-// States: no tool (error with the way to Settings), no script (empty with Open Script),
-//         reading (loading), script cannot be read (error with Retry).
+// States: no tool (error with the way to Settings), no script (empty with Create Script and
+//         Open Script), reading (loading), script cannot be laid out (Edit Text or Retry),
+//         nothing to say yet (empty with Write Text). Text mode: see ScriptWriter.
 // Density: workbench over the full width: audio track on top, script and inspector below.
 // Platform: macOS workspace. Keys: voice_zoom, voice_last_script. Transport keys of an audio editor
 //           (Space, Shift-Space, Home, End, arrows, Esc) while no text field is edited.
@@ -21,8 +22,18 @@ struct StudioPage: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
+        @Bindable var model = model
         SymairaPage(title: title, subtitle: subtitle, scrolls: false, maxWidth: .infinity) {
-            if model.info != nil { ActionBar() }
+            if model.script != nil, model.client != nil {
+                SymairaSegmentedControl(
+                    L("View"),
+                    selection: Binding(get: { model.studioMode }, set: { mode in Task { await model.setMode(mode) } }),
+                    options: [(value: StudioMode.audio, label: L("Audio")), (value: StudioMode.text, label: L("Text"))]
+                )
+                .frame(width: 180)
+                .help(L("Listen and fine-tune, or write the script as text."))
+            }
+            if model.info != nil, model.studioMode == .audio { ActionBar() }
         } content: {
             if model.client == nil {
                 SymairaPageEmpty(
@@ -35,23 +46,56 @@ struct StudioPage: View {
             } else if model.script == nil {
                 SymairaPageEmpty(
                     icon: .document, title: L("No Script Open"),
-                    message: L("Open a script, or turn a document into one under Import.")
+                    message: L("Write a podcast or an audiobook from the first line, paste a text, open a script, or turn a document into one under Import.")
                 ) {
-                    Button(L("Open Script…")) { model.chooseScript() }
+                    Button(L("Create Script…")) { model.showsNewScript = true }
                         .symairaButtonStyle(.primary)
+                    Button(L("Open Script…")) { model.chooseScript() }
+                        .symairaButtonStyle(.secondary)
                 }
             } else {
-                SymairaPageState(
-                    state: model.project, loading: L("Reading script…"), retry: { Task { await model.reload() } }
-                ) { info in
-                    Workbench(info: info)
+                VStack(alignment: .leading, spacing: SymairaSpacing.medium) {
+                    if model.studioMode == .text {
+                        if let notice = model.notice {
+                            SymairaNotice(message: notice.message, tone: notice.tone, onDismiss: { model.notice = nil })
+                        }
+                        ScriptWriter()
+                    } else if case .failed(let message) = model.project {
+                        SymairaPageEmpty(icon: .warning, title: L("Script Cannot Be Read"), message: message) {
+                            Button(L("Edit Text")) { Task { await model.setMode(.text) } }
+                                .symairaButtonStyle(.primary)
+                            Button(L("Retry")) { Task { await model.reload() } }
+                                .symairaButtonStyle(.secondary)
+                        }
+                    } else {
+                        SymairaPageState(
+                            state: model.project, loading: L("Reading script…"), retry: { Task { await model.reload() } }
+                        ) { info in
+                            if info.project.chapters.isEmpty {
+                                SymairaPageEmpty(
+                                    icon: .edit, title: L("Nothing to Say Yet"),
+                                    message: L("The script has no text. Write or paste it under Text.")
+                                ) {
+                                    Button(L("Write Text")) { Task { await model.setMode(.text) } }
+                                        .symairaButtonStyle(.primary)
+                                }
+                            } else {
+                                Workbench(info: info)
+                            }
+                        }
+                    }
                 }
             }
+        }
+        .sheet(isPresented: $model.showsNewScript) {
+            NewScriptSheet().environment(model)
         }
     }
 
     private var title: String {
-        model.info?.project.title ?? model.script?.deletingPathExtension().lastPathComponent ?? L("Studio")
+        model.info?.project.title
+            ?? model.script.map { $0.deletingPathExtension().lastPathComponent.replacingOccurrences(of: ".voice", with: "") }
+            ?? L("Studio")
     }
 
     private var subtitle: String? {

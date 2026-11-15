@@ -176,6 +176,7 @@ mod tests {
             style: None,
             language: None,
             fingerprint: String::new(),
+            library: None,
         }
     }
 

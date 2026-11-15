@@ -5,7 +5,8 @@ import Testing
 @testable import VoiceKit
 
 /// A stand-in for `symvoice` that answers the commands the app sends: `layout` with a prepared
-/// answer, `edit pause` by writing the length into the script. It lets the state of the app be
+/// answer, `edit pause` by writing the length into the script, `write` by copying the text
+/// (refusing text with BAD in it), `cast` with one speaker who has no voice yet. It lets the state of the app be
 /// tested without a voice model.
 private struct Stage {
     let dir: URL
@@ -62,6 +63,9 @@ private struct Stage {
         case "$1" in
           layout) cat "$here/layout.json" ;;
           edit) printf '[%s]' "$7" >> "$3"; echo '{"result":"edited","changed":true,"script":"x"}' ;;
+          write) if grep -q BAD "$4"; then echo '{"result":"error","error":"not a script"}'; exit 1; fi
+                 cp "$4" "$2"; echo '{"result":"edited","changed":true,"script":"x"}' ;;
+          cast) echo '{"result":"cast","script":"x","default":"yan","library":["mira","yan"],"speakers":[{"name":"anna","voice":null,"source":"missing","ready":false}]}' ;;
           doctor) echo '{"result":"doctor","ok":true,"findings":[]}' ;;
           voice) echo '{"result":"voices","dir":"x","voices":[]}' ;;
           *) echo "{\\"result\\":\\"error\\",\\"error\\":\\"unexpected $1\\"}"; exit 1 ;;
@@ -220,4 +224,50 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
 
     model.selectChapter(1)
     #expect(model.range == nil)
+}
+
+@MainActor
+@Test func theTextViewSavesThroughTheToolAndKeepsWhatItRefuses() async throws {
+    let stage = try Stage()
+    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    let model = AppModel(defaults: stage.defaults)
+    model.start()
+    try await eventually("the chapter is shown") { model.chapter != nil }
+
+    await model.setMode(.text)
+    #expect(model.studioMode == .text)
+    #expect(model.editorText == stage.original)
+    #expect(!model.hasUnsavedText)
+
+    model.editorText = "@anna: Hallo.\n"
+    #expect(model.hasUnsavedText)
+    #expect(await model.saveText())
+    #expect(stage.text == "@anna: Hallo.\n")
+    #expect(!model.hasUnsavedText)
+    #expect(model.cast?.speakers.first?.name == "anna")
+    #expect(model.cast?.speakers.first?.ready == false)
+
+    // Text the tool refuses stays in the editor, the file keeps the last good text, and the
+    // editor does not close over it.
+    model.editorText = "BAD"
+    #expect(await model.saveText() == false)
+    #expect(model.textProblem == "not a script")
+    #expect(stage.text == "@anna: Hallo.\n")
+    await model.setMode(.audio)
+    #expect(model.studioMode == .text)
+    #expect(model.editorText == "BAD")
+
+    model.editorText = "Gut.\n"
+    await model.setMode(.audio)
+    #expect(model.studioMode == .audio)
+    #expect(stage.text == "Gut.\n")
+    #expect(model.textProblem == nil)
+
+    // Giving a speaker a voice goes through `edit cast` (the stand-in appends the voice), and the
+    // editor shows the changed file.
+    await model.setMode(.text)
+    model.setCast(speaker: "anna", voice: "mira")
+    try await eventually("the voice is written") { !model.isApplying && stage.text == "Gut.\n[mira]" }
+    #expect(model.editorText == "Gut.\n[mira]")
+    #expect(!model.hasUnsavedText)
 }

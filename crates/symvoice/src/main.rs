@@ -63,6 +63,12 @@ enum Command {
     Check(ScriptArgs),
     /// Export rendered chapters again, e.g. in another format
     Export(ExportCmd),
+    /// Start a new script, empty or with text from standard input
+    New(NewArgs),
+    /// Who speaks in a script and which voice each speaker gets
+    Cast(CastArgs),
+    /// Replace the whole text of a script, as an editor saves it
+    Write(WriteArgs),
     /// Turn a document (txt, md, html, docx, rtf, odt, epub, pdf) into a script
     Import(ImportArgs),
     /// Let a language model make a script easier to speak, with checks
@@ -233,6 +239,42 @@ struct ImportArgs {
 }
 
 #[derive(Args)]
+struct WriteArgs {
+    /// Script file
+    script: PathBuf,
+    /// The new text, from a file or `-` for standard input
+    #[arg(long, value_name = "FILE")]
+    from: PathBuf,
+}
+
+#[derive(Args)]
+struct CastArgs {
+    /// Script file
+    script: PathBuf,
+}
+
+#[derive(Args)]
+struct NewArgs {
+    /// Script to write, e.g. folge-1.voice.md
+    script: PathBuf,
+    /// Title (default: from the file name)
+    #[arg(long)]
+    title: Option<String>,
+    /// Voice for everything without a speaker mark (default: from the configuration)
+    #[arg(long)]
+    voice: Option<String>,
+    /// de or en (default: guessed from the text, else de)
+    #[arg(long)]
+    lang: Option<String>,
+    /// Text of the script, e.g. pasted text, from a file or `-` for standard input
+    #[arg(long, value_name = "FILE")]
+    from: Option<PathBuf>,
+    /// Overwrite an existing script
+    #[arg(long)]
+    force: bool,
+}
+
+#[derive(Args)]
 struct PrepareArgs {
     /// Script to prepare
     script: PathBuf,
@@ -313,6 +355,17 @@ enum EditWhat {
         /// Voice name. Leave out to hand the paragraph back to the default voice
         #[arg(long)]
         speaker: Option<String>,
+    },
+    /// Give a speaker name a voice of the library, in the head of the script
+    Cast {
+        /// Script file
+        script: PathBuf,
+        /// Speaker name as used after @ in the script
+        #[arg(long)]
+        name: String,
+        /// Library voice. Leave out to remove the entry
+        #[arg(long)]
+        voice: Option<String>,
     },
 }
 
@@ -1011,6 +1064,158 @@ fn import_cmd(args: &ImportArgs, json: bool) -> CliResult<()> {
     Ok(())
 }
 
+/// Reads only the script, so it answers even while a speaker has no voice yet.
+fn cast_cmd(args: &CastArgs, json: bool) -> CliResult<()> {
+    let path = &args.script;
+    let source = std::fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
+    let parsed = script::parse(&source)?;
+    let library = symvoice_core::voice::library_names(&symvoice_core::config::voices_dir())?;
+    let in_library = |name: &str| library.iter().any(|l| l.eq_ignore_ascii_case(name));
+    let mut names: Vec<String> = Vec::new();
+    for block in &parsed.blocks {
+        if let script::Block::Paragraph(para) | script::Block::Heading { para, .. } = block
+            && let Some(speaker) = &para.speaker
+            && !names.iter().any(|n| n.eq_ignore_ascii_case(&speaker.name))
+        {
+            names.push(speaker.name.clone());
+        }
+    }
+    for name in parsed.meta.voices.keys() {
+        if !names.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+            names.push(name.clone());
+        }
+    }
+    let speakers: Vec<serde_json::Value> = names
+        .iter()
+        .map(|name| {
+            let spec = parsed
+                .meta
+                .voices
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v);
+            let (voice, source) = match spec {
+                Some(symvoice_core::voice::VoiceSpec::Library(voice)) => {
+                    (Some(voice.clone()), "head")
+                }
+                Some(symvoice_core::voice::VoiceSpec::Inline(_)) => (None, "inline"),
+                None if in_library(name) => (Some(name.to_lowercase()), "library"),
+                None => (None, "missing"),
+            };
+            let ready = source == "inline" || voice.as_deref().is_some_and(in_library);
+            json!({"name": name, "voice": voice, "source": source, "ready": ready})
+        })
+        .collect();
+    let default = parsed
+        .meta
+        .voice
+        .clone()
+        .or_else(|| Config::load().ok().and_then(|c| c.defaults.voice));
+    if json {
+        print_json(&json!({
+            "result": "cast", "script": absolute(path), "default": default,
+            "speakers": speakers, "library": library,
+        }));
+    } else {
+        out!("default voice: {}", default.as_deref().unwrap_or("(none)"));
+        for s in &speakers {
+            out!(
+                "@{}: {} ({})",
+                s["name"].as_str().unwrap_or(""),
+                s["voice"].as_str().unwrap_or("-"),
+                s["source"].as_str().unwrap_or("")
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Text from a file, or from standard input for `-`, with Unix line ends.
+fn read_text(from: &Path) -> CliResult<String> {
+    let text = if from.as_os_str() == "-" {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+            .map_err(|e| other(format!("standard input: {e}")))?;
+        text
+    } else {
+        std::fs::read_to_string(from).map_err(|e| Error::io(from, e))?
+    };
+    Ok(text.replace("\r\n", "\n"))
+}
+
+/// Replaces the whole text of a script, as an editor saves it. The text must be a
+/// script; speakers may still lack a voice, `cast` shows which.
+fn write_cmd(args: &WriteArgs, json: bool) -> CliResult<()> {
+    let path = &args.script;
+    let source = std::fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
+    let text = read_text(&args.from)?;
+    script::parse(&text)?;
+    write_edit(path, &source, &text, json)
+}
+
+fn new_cmd(args: &NewArgs, json: bool) -> CliResult<()> {
+    let out = &args.script;
+    let name = out.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if !name.ends_with(".md") {
+        return Err(other("a script is a .voice.md file, e.g. folge-1.voice.md"));
+    }
+    if out.exists() && !args.force {
+        return Err(other(format!(
+            "{} exists. Use --force to overwrite it.",
+            out.display()
+        )));
+    }
+    let body = match &args.from {
+        Some(from) => read_text(from)?,
+        None => String::new(),
+    };
+    let language = match &args.lang {
+        Some(lang) => script::normalize_language(lang)
+            .ok_or_else(|| other(format!("language '{lang}' is not supported, use de or en")))?,
+        None if body.trim().is_empty() => "de",
+        None => import::guess_language(&body),
+    };
+    let title = args.title.clone().unwrap_or_else(|| {
+        name.trim_end_matches(".md")
+            .trim_end_matches(".voice")
+            .replace(['_', '-'], " ")
+    });
+    let voice = args
+        .voice
+        .clone()
+        .or_else(|| Config::load().ok().and_then(|c| c.defaults.voice));
+    let text = import::Imported {
+        title,
+        language,
+        body,
+        note: String::new(),
+    }
+    .script(voice.as_deref());
+    let parsed = script::parse(&text)?;
+    if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
+    }
+    std::fs::write(out, &text).map_err(|e| Error::io(out, e))?;
+    let paragraphs = parsed
+        .blocks
+        .iter()
+        .filter(|b| {
+            matches!(
+                b,
+                script::Block::Paragraph(_) | script::Block::Heading { .. }
+            )
+        })
+        .count();
+    if json {
+        print_json(&json!({
+            "result": "created", "script": absolute(out), "language": language, "paragraphs": paragraphs,
+        }));
+    } else {
+        out!("wrote {} ({paragraphs} paragraphs)", out.display());
+    }
+    Ok(())
+}
+
 fn prepare_cmd(args: &PrepareArgs, json: bool) -> CliResult<()> {
     if !args.expand && !args.direct {
         return Err(other(
@@ -1083,12 +1288,35 @@ fn prepare_cmd(args: &PrepareArgs, json: bool) -> CliResult<()> {
 }
 
 fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
-    let at = match &args.what {
+    let script_args = match &args.what {
         EditWhat::Pause { at, .. }
         | EditWhat::Emphasis { at, .. }
         | EditWhat::Style { at, .. }
         | EditWhat::Text { at, .. }
-        | EditWhat::Speaker { at, .. } => at,
+        | EditWhat::Speaker { at, .. } => &at.script,
+        EditWhat::Cast {
+            script: path,
+            name,
+            voice,
+        } => {
+            // A script whose speakers cannot all be resolved yet must still be fixable here.
+            let source = std::fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
+            let edited = edit::set_cast(&source, name, voice.as_deref())?;
+            script::parse(&edited)?;
+            return write_edit(path, &source, &edited, json);
+        }
+    };
+    let segment_of = |what: &EditWhat| match what {
+        EditWhat::Pause { at, .. }
+        | EditWhat::Emphasis { at, .. }
+        | EditWhat::Style { at, .. }
+        | EditWhat::Text { at, .. }
+        | EditWhat::Speaker { at, .. } => at.segment,
+        EditWhat::Cast { .. } => unreachable!("handled above"),
+    };
+    let at = SegmentArgs {
+        script: script_args.clone(),
+        segment: segment_of(&args.what),
     };
     let loaded = load(&at.script)?;
     let (source, script, plan) = (&loaded.source, &loaded.script, &loaded.plan);
@@ -1119,9 +1347,9 @@ fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
         EditWhat::Speaker { speaker, .. } => {
             edit::set_speaker(source, script, plan, at.segment, speaker.as_deref())?
         }
+        EditWhat::Cast { .. } => unreachable!("handled above"),
     };
-    let changed = edited != *source;
-    if changed {
+    if edited != *source {
         // The edited script must still be a script the same voices can read.
         load_source(
             &loaded.path,
@@ -1129,16 +1357,22 @@ fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
             at.script.voice.as_deref(),
             at.script.work.as_deref(),
         )?;
-        let partial = loaded.path.with_extension("md.partial");
-        std::fs::write(&partial, &edited).map_err(|e| Error::io(&partial, e))?;
-        std::fs::rename(&partial, &loaded.path).map_err(|e| Error::io(&loaded.path, e))?;
+    }
+    write_edit(&loaded.path, source, &edited, json)
+}
+
+/// Writes an edited script in one step (never half a file) and reports it.
+fn write_edit(path: &Path, source: &str, edited: &str, json: bool) -> CliResult<()> {
+    let changed = edited != source;
+    if changed {
+        let partial = path.with_extension("md.partial");
+        std::fs::write(&partial, edited).map_err(|e| Error::io(&partial, e))?;
+        std::fs::rename(&partial, path).map_err(|e| Error::io(path, e))?;
     }
     if json {
-        print_json(
-            &json!({"result": "edited", "script": absolute(&loaded.path), "changed": changed}),
-        );
+        print_json(&json!({"result": "edited", "script": absolute(path), "changed": changed}));
     } else if changed {
-        out!("changed {}", loaded.path.display());
+        out!("changed {}", path.display());
     } else {
         out!("nothing to change");
     }
@@ -1228,6 +1462,9 @@ fn run(cli: &Cli) -> CliResult<()> {
         Command::Layout(args) => layout_cmd(args, json),
         Command::Check(args) => check_cmd(args, json),
         Command::Export(args) => export_cmd(args, json),
+        Command::New(args) => new_cmd(args, json),
+        Command::Cast(args) => cast_cmd(args, json),
+        Command::Write(args) => write_cmd(args, json),
         Command::Import(args) => import_cmd(args, json),
         Command::Prepare(args) => prepare_cmd(args, json),
         Command::Edit(args) => edit_cmd(args, json),

@@ -55,6 +55,10 @@ public struct SymvoiceClient: Sendable {
         return LoadedChapter(timeline: timeline, peaks: peaks, mix: dir.appendingPathComponent(timeline.mix))
     }
 
+    public func cast(script: URL) async throws -> CastInfo {
+        try await run(CastInfo.self, ["cast", script.path])
+    }
+
     public func voices() async throws -> [VoiceEntry] {
         try await run(Voices.self, ["voice", "list"]).voices
     }
@@ -85,6 +89,19 @@ public struct SymvoiceClient: Sendable {
         try await edit(script, segment, "text", ["--text", text])
     }
 
+    /// Names the library voice of a speaker in the head of the script; `nil` removes the entry.
+    public func setCast(script: URL, speaker: String, voice: String?) async throws {
+        _ = try await run(
+            Ignored.self, ["edit", "cast", script.path, "--name", speaker] + (voice.map { ["--voice", $0] } ?? []))
+    }
+
+    /// Replaces the whole text of the script. The tool refuses text that is not a script.
+    public func write(script: URL, text: String) async throws {
+        try await withTextFile(text) { file in
+            _ = try await run(Ignored.self, ["write", script.path, "--from", file.path])
+        }
+    }
+
     /// Asks for another take of a segment; the next render records it.
     public func retake(script: URL, segment: Int) async throws {
         _ = try await run(Ignored.self, ["retake", script.path, "--segment", String(segment)])
@@ -110,6 +127,54 @@ public struct SymvoiceClient: Sendable {
             var export: Export
         }
         return try await run(Answer.self, options.arguments(script: script, output: output), timeout: 3600).export.notes
+    }
+
+    /// Starts a script, empty or with the given text, and returns it.
+    public func newScript(
+        at script: URL, title: String?, voice: String?, text: String, replace: Bool
+    ) async throws -> URL {
+        var arguments = ["new", script.path]
+        if let title, !title.isEmpty { arguments += ["--title", title] }
+        if let voice { arguments += ["--voice", voice] }
+        if replace { arguments.append("--force") }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return URL(fileURLWithPath: try await run(Written.self, arguments).script)
+        }
+        return try await withTextFile(text) { file in
+            URL(fileURLWithPath: try await run(Written.self, arguments + ["--from", file.path]).script)
+        }
+    }
+
+    /// The same as `write`, but waits for the tool on the calling thread; for quitting, where
+    /// nothing asynchronous runs any more.
+    public func writeNow(script: URL, text: String) throws {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("symaira-voice-\(UUID().uuidString).txt")
+        try Data(text.utf8).write(to: file, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = executable
+        process.arguments = ["--json", "write", script.path, "--from", file.path]
+        process.environment = CLIRunner.augmentedEnvironment(ProcessInfo.processInfo.environment)
+            .merging(environment) { _, new in new }
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let stdout = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        if process.terminationStatus != 0 {
+            throw Self.failure(stdout: stdout, stderr: "", code: process.terminationStatus)
+        }
+    }
+
+    /// Hands text to the tool through a file of its own, removed afterwards.
+    private func withTextFile<T>(_ text: String, _ body: (URL) async throws -> T) async throws -> T {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("symaira-voice-\(UUID().uuidString).txt")
+        try Data(text.utf8).write(to: file, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: file) }
+        return try await body(file)
     }
 
     /// Turns a document into a script next to it and returns the script.

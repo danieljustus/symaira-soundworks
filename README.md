@@ -76,12 +76,15 @@ Am Montagmorgen stand das Projekt bereits auf der Kippe.
 | Command | What it does |
 | --- | --- |
 | `speak` | speaks a text right away |
+| `new` | starts a script, empty or with text from a file or standard input (`--from`) |
 | `import` | turns txt, md, html, docx, rtf, odt, epub or pdf into a script |
 | `prepare` | lets a language model write out numbers and abbreviations (`--expand`) or add directions, stress and pauses (`--direct`); the result is checked against the original |
 | `check` | shows what a script will become and what an earlier render left to review |
 | `render` | synthesises what is missing, listens to every new clip, exports |
 | `layout` | lays out what is rendered, without synthesising |
-| `edit` | changes one pause, stress, direction, sentence or speaker in the script |
+| `edit` | changes one pause, stress, direction, sentence or speaker in the script; `edit cast` gives a speaker a library voice |
+| `cast` | lists the speakers of a script and the voice of each, even before every speaker has one |
+| `write` | replaces the whole text of a script, refusing text that is not a script (the app's text view saves through it) |
 | `retake` | records one sentence again |
 | `export` | writes m4a, m4b, mp3 or wav, as one file with chapters or one file per chapter; `--acx` for Audible |
 | `voice` | manages the voice library |
@@ -110,6 +113,14 @@ Find steps through set pauses, stressed words or sentences that the listener hea
 differently. Every change is one `symvoice edit` on the script and can be undone. Export writes
 M4B, M4A, MP3 or WAV, all chapters or one, in one file or one per chapter, optionally to a
 loudness target, or everything at once as Audible (ACX) asks for it.
+
+**Create Script** (⌘N) starts a script from nothing: empty, as a first audiobook chapter, as
+a podcast with two speakers, or from pasted text. The Studio's **Text** view is the script as
+text, saved through `symvoice write` shortly after typing stops: buttons put a speaker at the
+start of a line, a direction, stress around the selection, a pause or a chapter title where the
+cursor is. Beside the text every speaker of the script gets a voice from the library
+(`symvoice edit cast`). **Save and Render** (⌘Return) switches to the audio and renders what is
+missing; the clips of unchanged sentences stay.
 
 ## Audible (ACX)
 

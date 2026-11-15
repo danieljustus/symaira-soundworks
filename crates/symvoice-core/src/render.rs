@@ -280,6 +280,9 @@ pub struct ChapterInfo {
 pub struct VoiceInfo {
     pub key: String,
     pub description: String,
+    /// The library voice behind the name; absent for a voice defined in the script.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -903,6 +906,7 @@ pub fn render(
             .map(|voice| VoiceInfo {
                 key: voice.key.clone(),
                 description: voice.describe(),
+                library: voice.library.clone(),
             })
             .collect(),
         warnings: plan.warnings.clone(),

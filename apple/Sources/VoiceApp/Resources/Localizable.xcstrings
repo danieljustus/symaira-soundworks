@@ -171,6 +171,36 @@
         }
       }
     },
+    "A blank line": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Leerzeile"
+          }
+        }
+      }
+    },
+    "A first chapter to write on.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein erstes Kapitel zum Weiterschreiben."
+          }
+        }
+      }
+    },
+    "A pause of one second.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Pause von einer Sekunde."
+          }
+        }
+      }
+    },
     "AAC audio with chapter marks.": {
       "localizations": {
         "de": {
@@ -241,6 +271,16 @@
         }
       }
     },
+    "Anna speaks this paragraph.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anna spricht diesen Absatz."
+          }
+        }
+      }
+    },
     "Appearance": {
       "localizations": {
         "de": {
@@ -277,6 +317,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Audible (ACX)"
+          }
+        }
+      }
+    },
+    "Audio": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio"
+          }
+        }
+      }
+    },
+    "Audiobook": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hörbuch"
           }
         }
       }
@@ -321,6 +381,16 @@
         }
       }
     },
+    "Cancel": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abbrechen"
+          }
+        }
+      }
+    },
     "Change Text": {
       "localizations": {
         "de": {
@@ -337,6 +407,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kapitel"
+          }
+        }
+      }
+    },
+    "Chapter 1": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapitel 1"
+          }
+        }
+      }
+    },
+    "Chapter title": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapiteltitel"
           }
         }
       }
@@ -381,12 +471,32 @@
         }
       }
     },
+    "Choose Location…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speicherort wählen …"
+          }
+        }
+      }
+    },
     "Choose Recording…": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Aufnahme wählen…"
+          }
+        }
+      }
+    },
+    "Choose a Voice": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stimme wählen"
           }
         }
       }
@@ -511,6 +621,16 @@
         }
       }
     },
+    "Create Script…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skript erstellen …"
+          }
+        }
+      }
+    },
     "Creating Script…": {
       "localizations": {
         "de": {
@@ -547,6 +667,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Standard"
+          }
+        }
+      }
+    },
+    "Default Voice": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standardstimme"
+          }
+        }
+      }
+    },
+    "Defined in the head of the script.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im Kopf des Skripts festgelegt."
           }
         }
       }
@@ -601,12 +741,32 @@
         }
       }
     },
+    "Edit Text": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text bearbeiten"
+          }
+        }
+      }
+    },
     "Emphasis": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Betonung"
+          }
+        }
+      }
+    },
+    "Empty": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leer"
           }
         }
       }
@@ -627,6 +787,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gib eine ganze Zahl in Millisekunden ein, z. B. 600."
+          }
+        }
+      }
+    },
+    "Episode 1": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folge 1"
+          }
+        }
+      }
+    },
+    "Everything without a speaker mark.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles ohne Sprecherangabe."
           }
         }
       }
@@ -771,6 +951,36 @@
         }
       }
     },
+    "How the following text is spoken, until the paragraph ends.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie der folgende Text gesprochen wird, bis zum Ende des Absatzes."
+          }
+        }
+      }
+    },
+    "How the text after it is spoken.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie der Text danach gesprochen wird."
+          }
+        }
+      }
+    },
+    "How to Write": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "So schreibst du"
+          }
+        }
+      }
+    },
     "Import": {
       "localizations": {
         "de": {
@@ -787,6 +997,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vorhanden"
+          }
+        }
+      }
+    },
+    "Insert": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einfügen"
           }
         }
       }
@@ -831,6 +1051,16 @@
         }
       }
     },
+    "Letters, digits, - and _. Give the speaker a voice in the list beside the text.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buchstaben, Ziffern, - und _. Die Stimme wählst du danach in der Liste neben dem Text."
+          }
+        }
+      }
+    },
     "Level": {
       "localizations": {
         "de": {
@@ -847,6 +1077,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Leichte Betonung"
+          }
+        }
+      }
+    },
+    "Listen and fine-tune, or write the script as text.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anhören und feinjustieren, oder das Skript als Text schreiben."
           }
         }
       }
@@ -891,6 +1131,16 @@
         }
       }
     },
+    "Makes the line of the cursor the title of a new chapter.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Macht die Zeile mit dem Cursor zum Titel eines neuen Kapitels."
+          }
+        }
+      }
+    },
     "Missing": {
       "localizations": {
         "de": {
@@ -911,6 +1161,16 @@
         }
       }
     },
+    "Name, e.g. anna": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name, z. B. anna"
+          }
+        }
+      }
+    },
     "Narrator": {
       "localizations": {
         "de": {
@@ -927,6 +1187,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Braucht FFmpeg. Podcasts liegen meist bei −16 LUFS, Hörbücher bei etwa −19 LUFS. Spitzen bleiben unter −1,5 dB."
+          }
+        }
+      }
+    },
+    "Needs a voice before rendering": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Braucht vor dem Rendern eine Stimme"
+          }
+        }
+      }
+    },
+    "New Speaker": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Sprecherin oder neuer Sprecher"
+          }
+        }
+      }
+    },
+    "New Speaker…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Sprecherrolle …"
           }
         }
       }
@@ -1031,6 +1321,16 @@
         }
       }
     },
+    "None": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine"
+          }
+        }
+      }
+    },
     "Not found.": {
       "localizations": {
         "de": {
@@ -1071,6 +1371,16 @@
         }
       }
     },
+    "Not saved: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht gespeichert: %@"
+          }
+        }
+      }
+    },
     "Nothing Selected": {
       "localizations": {
         "de": {
@@ -1087,6 +1397,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Noch nichts gewählt."
+          }
+        }
+      }
+    },
+    "Nothing to Say Yet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nichts zu sagen"
           }
         }
       }
@@ -1131,6 +1451,26 @@
         }
       }
     },
+    "One second": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Sekunde"
+          }
+        }
+      }
+    },
+    "Only the head with title and narrator.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur der Kopf mit Titel und Erzählstimme."
+          }
+        }
+      }
+    },
     "Open Script…": {
       "localizations": {
         "de": {
@@ -1147,16 +1487,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Einstellungen öffnen"
-          }
-        }
-      }
-    },
-    "Open a script, or turn a document into one under Import.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Öffne ein Skript oder verwandle unter „Import“ ein Dokument in eines."
           }
         }
       }
@@ -1181,12 +1511,42 @@
         }
       }
     },
+    "Own Direction": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eigene Regieanweisung"
+          }
+        }
+      }
+    },
     "Pace": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Tempo"
+          }
+        }
+      }
+    },
+    "Paste from Clipboard": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus der Zwischenablage einfügen"
+          }
+        }
+      }
+    },
+    "Pasted Text": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eingefügter Text"
           }
         }
       }
@@ -1347,6 +1707,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Läuft überall, Kapitelmarken nur in manchen Playern."
+          }
+        }
+      }
+    },
+    "Podcast": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podcast"
           }
         }
       }
@@ -1531,6 +1901,16 @@
         }
       }
     },
+    "Retry": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut versuchen"
+          }
+        }
+      }
+    },
     "Review": {
       "localizations": {
         "de": {
@@ -1541,12 +1921,92 @@
         }
       }
     },
+    "Save": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichern"
+          }
+        }
+      }
+    },
+    "Save and Render": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichern und rendern"
+          }
+        }
+      }
+    },
+    "Saved": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gesichert"
+          }
+        }
+      }
+    },
+    "Saves the text, switches to the audio and renders what is missing (⌘Return).": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichert den Text, wechselt zum Audio und rendert, was fehlt (⌘Return)."
+          }
+        }
+      }
+    },
+    "Saving shortly…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird gleich gesichert …"
+          }
+        }
+      }
+    },
+    "Script": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skript"
+          }
+        }
+      }
+    },
+    "Script Cannot Be Read": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skript kann nicht gelesen werden"
+          }
+        }
+      }
+    },
     "Script Change": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Skriptänderung"
+          }
+        }
+      }
+    },
+    "Script Text": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skripttext"
           }
         }
       }
@@ -1681,6 +2141,16 @@
         }
       }
     },
+    "Short, half a second": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurz, eine halbe Sekunde"
+          }
+        }
+      }
+    },
     "Show Whole Chapter": {
       "localizations": {
         "de": {
@@ -1741,6 +2211,16 @@
         }
       }
     },
+    "Speakers": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprecherrollen"
+          }
+        }
+      }
+    },
     "Speaking…": {
       "localizations": {
         "de": {
@@ -1771,12 +2251,42 @@
         }
       }
     },
+    "Start With": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beginnen mit"
+          }
+        }
+      }
+    },
     "Starting the voice model…": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Stimmmodell wird gestartet…"
+          }
+        }
+      }
+    },
+    "Starts a chapter.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beginnt ein Kapitel."
+          }
+        }
+      }
+    },
+    "Starts a new paragraph.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beginnt einen neuen Absatz."
           }
         }
       }
@@ -1807,6 +2317,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anhalten und zurück zum Startpunkt der Wiedergabe"
+          }
+        }
+      }
+    },
+    "Stresses a word.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Betont ein Wort."
+          }
+        }
+      }
+    },
+    "Stresses the selected word.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Betont das ausgewählte Wort."
           }
         }
       }
@@ -1851,6 +2381,16 @@
         }
       }
     },
+    "Taken as it is: marks like @name:, {direction} and [1s] in the text count.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird so übernommen: Zeichen wie @name:, {Regie} und [1s] im Text gelten."
+          }
+        }
+      }
+    },
     "Target": {
       "localizations": {
         "de": {
@@ -1881,12 +2421,32 @@
         }
       }
     },
+    "Thanks for having me.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danke für die Einladung."
+          }
+        }
+      }
+    },
     "The app does all its work through symvoice. Leave the path empty to find it in the app, in ~/.local/bin or through Homebrew.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Die App erledigt alles über symvoice. Bleibt der Pfad leer, wird es in der App, in ~/.local/bin oder über Homebrew gesucht."
+          }
+        }
+      }
+    },
+    "The first sentence of your story.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der erste Satz deiner Geschichte."
           }
         }
       }
@@ -1901,12 +2461,42 @@
         }
       }
     },
+    "The paragraph of the cursor is spoken by this speaker.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Absatz mit dem Cursor wird von dieser Rolle gesprochen."
+          }
+        }
+      }
+    },
+    "The script has no text. Write or paste it under Text.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Skript hat noch keinen Text. Schreib oder füg ihn unter Text ein."
+          }
+        }
+      }
+    },
     "The silence at the start and end of a chapter is set for the whole script, in its head under pause.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Die Stille am Anfang und Ende eines Kapitels gilt für das ganze Skript und steht in dessen Kopf unter pause."
+          }
+        }
+      }
+    },
+    "The speakers appear once the text is saved.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Sprecherrollen erscheinen, sobald der Text gesichert ist."
           }
         }
       }
@@ -1961,6 +2551,16 @@
         }
       }
     },
+    "Title": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titel"
+          }
+        }
+      }
+    },
     "Tool not found": {
       "localizations": {
         "de": {
@@ -1987,6 +2587,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ein Dokument in ein Skript verwandeln"
+          }
+        }
+      }
+    },
+    "Two seconds": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zwei Sekunden"
+          }
+        }
+      }
+    },
+    "Two speakers in conversation; give each a voice afterwards.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zwei Rollen im Gespräch; danach bekommt jede eine Stimme."
           }
         }
       }
@@ -2031,6 +2651,26 @@
         }
       }
     },
+    "View": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ansicht"
+          }
+        }
+      }
+    },
+    "Voice": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stimme"
+          }
+        }
+      }
+    },
     "Voices": {
       "localizations": {
         "de": {
@@ -2061,6 +2701,16 @@
         }
       }
     },
+    "Welcome to a new episode.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Willkommen zu einer neuen Folge."
+          }
+        }
+      }
+    },
     "What symvoice doctor reports about models, tools and voices.": {
       "localizations": {
         "de": {
@@ -2077,6 +2727,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wie die neue Stimme klingt."
+          }
+        }
+      }
+    },
+    "Where should the script go? Its audio is kept in a folder next to it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wohin soll das Skript? Sein Audio liegt in einem Ordner daneben."
           }
         }
       }
@@ -2101,6 +2761,16 @@
         }
       }
     },
+    "Write @name: at the start of a paragraph to let another voice speak it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schreib @name: an den Anfang eines Absatzes, damit eine andere Stimme ihn spricht."
+          }
+        }
+      }
+    },
     "Write Out Numbers and Abbreviations": {
       "localizations": {
         "de": {
@@ -2111,12 +2781,42 @@
         }
       }
     },
+    "Write Text": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text schreiben"
+          }
+        }
+      }
+    },
+    "Write a podcast or an audiobook from the first line, paste a text, open a script, or turn a document into one under Import.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schreib einen Podcast oder ein Hörbuch ab der ersten Zeile, füg einen Text ein, öffne ein Skript oder mach unter Import aus einem Dokument eins."
+          }
+        }
+      }
+    },
     "You choose a folder; every chapter becomes its own file.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Du wählst einen Ordner, jedes Kapitel wird eine eigene Datei."
+          }
+        }
+      }
+    },
+    "Your own text, e.g. copied from another app.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein eigener Text, z. B. aus einer anderen App kopiert."
           }
         }
       }
@@ -2201,6 +2901,36 @@
         }
       }
     },
+    "calm": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ruhig"
+          }
+        }
+      }
+    },
+    "cheerful": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fröhlich"
+          }
+        }
+      }
+    },
+    "e.g. Episode 1": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "z. B. Folge 1"
+          }
+        }
+      }
+    },
     "e.g. leise, besorgt": {
       "localizations": {
         "de": {
@@ -2231,6 +2961,36 @@
         }
       }
     },
+    "excited": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "aufgeregt"
+          }
+        }
+      }
+    },
+    "guest": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gast"
+          }
+        }
+      }
+    },
+    "host": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "moderator"
+          }
+        }
+      }
+    },
     "ms": {
       "localizations": {
         "de": {
@@ -2241,12 +3001,42 @@
         }
       }
     },
+    "quiet, worried": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "leise, besorgt"
+          }
+        }
+      }
+    },
+    "sad": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "traurig"
+          }
+        }
+      }
+    },
     "scene break": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Szenenwechsel"
+          }
+        }
+      }
+    },
+    "serious": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ernst"
           }
         }
       }
@@ -2271,12 +3061,32 @@
         }
       }
     },
+    "whispering": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "flüsternd"
+          }
+        }
+      }
+    },
     "within a sentence": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "im Satz"
+          }
+        }
+      }
+    },
+    "word": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wort"
           }
         }
       }

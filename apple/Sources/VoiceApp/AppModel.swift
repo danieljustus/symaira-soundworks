@@ -25,6 +25,11 @@ public enum Destination: String, CaseIterable, Hashable, Sendable {
     }
 }
 
+/// The two ways the Studio shows a script: as audio to listen to and fine-tune, or as text to write.
+enum StudioMode: Hashable {
+    case audio, text
+}
+
 struct Notice: Equatable {
     var message: String
     var tone: SymairaTone
@@ -85,6 +90,20 @@ public final class AppModel {
     private(set) var isApplying = false
     private(set) var progress: RenderProgress?
     private(set) var voices: SymairaPageLoadState<[VoiceEntry]> = .idle
+    var studioMode: StudioMode = .audio
+    var showsNewScript = false
+    /// Speakers of the open script and their voices; read from the script alone.
+    private(set) var cast: CastInfo?
+    /// The script as text in the editor of the Studio. Saved through the tool shortly after
+    /// typing stops, so the speaker list follows what is written.
+    var editorText = "" {
+        didSet { if editorText != savedText { scheduleAutosave() } }
+    }
+    /// The text as it was last read from or written to the file.
+    private(set) var savedText = ""
+    /// Why the editor text could not be saved, e.g. a broken head.
+    private(set) var textProblem: String?
+    @ObservationIgnored private var autosaveTask: Task<Void, Never>?
 
     let player = Player()
     @ObservationIgnored weak var undoManager: UndoManager?
@@ -159,6 +178,7 @@ public final class AppModel {
 
     func open(_ url: URL) async {
         stopRendering()
+        saveTextNow()
         script = url
         defaults.set(url.path, forKey: Preference.lastScript)
         chapterIndex = 0
@@ -169,7 +189,114 @@ public final class AppModel {
         project = .loading
         player.load(nil, keepPosition: false)
         destination = .studio
+        cast = nil
+        studioMode = .audio
+        reloadEditorText(force: true)
         await reload()
+        await loadCast()
+        // A script that cannot be laid out, or has nothing to say yet, is a script to write.
+        if info == nil || info?.project.counts.segments == 0 { studioMode = .text }
+    }
+
+    /// Starts a script at a place the user chooses and opens it. Returns what went wrong, if anything.
+    func createScript(at url: URL, title: String, voice: String?, text: String) async -> String? {
+        guard let client else { return L("The symvoice command line tool was not found. Set its path in Settings.") }
+        do {
+            // The save panel has already asked whether to replace an existing file.
+            let script = try await client.newScript(
+                at: url, title: title, voice: voice, text: text, replace: FileManager.default.fileExists(atPath: url.path))
+            showsNewScript = false
+            await open(script)
+            return nil
+        } catch {
+            return describe(error)
+        }
+    }
+
+    func loadCast() async {
+        guard let client, let script else { return }
+        cast = try? await client.cast(script: script)
+    }
+
+    var hasUnsavedText: Bool { editorText != savedText }
+
+    /// Reads the script file into the editor, unless the editor holds text not saved yet.
+    private func reloadEditorText(force: Bool = false) {
+        guard force || !hasUnsavedText else { return }
+        let text = script.flatMap { try? Data(contentsOf: $0) }.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        savedText = text
+        editorText = text
+        textProblem = nil
+    }
+
+    private func scheduleAutosave() {
+        autosaveTask?.cancel()
+        autosaveTask = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            await saveText()
+        }
+    }
+
+    /// Saves the editor text through the tool, which refuses text that is not a script. Typing
+    /// is undone in the editor itself, so a save puts nothing on the undo stack of the window.
+    @discardableResult
+    func saveText() async -> Bool {
+        autosaveTask?.cancel()
+        guard let client, let script, hasUnsavedText else { return true }
+        let text = editorText
+        do {
+            try await client.write(script: script, text: text)
+            savedText = text
+            textProblem = nil
+            await loadCast()
+            return true
+        } catch {
+            textProblem = describe(error)
+            return false
+        }
+    }
+
+    /// Saves at once and waits for it; for quitting and for opening another script, where an
+    /// asynchronous save would come too late.
+    func saveTextNow() {
+        autosaveTask?.cancel()
+        guard let client, let script, hasUnsavedText else { return }
+        do {
+            try client.writeNow(script: script, text: editorText)
+            savedText = editorText
+        } catch {
+            textProblem = describe(error)
+        }
+    }
+
+    /// Switches between listening and writing. Leaving the editor saves the text first and lays
+    /// the script out again; text the tool refuses keeps the editor open.
+    func setMode(_ mode: StudioMode) async {
+        guard mode != studioMode else { return }
+        if mode == .audio {
+            guard await saveText() else { return }
+            await refresh(wholeScript: true)
+        } else {
+            reloadEditorText()
+        }
+        studioMode = mode
+    }
+
+    /// Writes the text, then renders what is missing.
+    func saveAndRender() async {
+        await setMode(.audio)
+        if studioMode == .audio, info != nil { render() }
+    }
+
+    /// Gives a speaker a library voice, or with `nil` takes the entry out of the script.
+    func setCast(speaker: String, voice: String?) {
+        Task {
+            guard await saveText() else { return }
+            edit(wholeScript: true) { client, script in
+                try await client.setCast(script: script, speaker: speaker, voice: voice)
+            }
+        }
     }
 
     /// Reads the script again and lays out every chapter.
@@ -425,7 +552,9 @@ public final class AppModel {
 
     /// Sends one change to the script and shows the result. The script as it was goes onto the
     /// undo stack, so ⌘Z takes any edit back.
-    private func edit(_ change: @escaping @Sendable (SymvoiceClient, URL) async throws -> Void) {
+    private func edit(
+        wholeScript: Bool = false, _ change: @escaping @Sendable (SymvoiceClient, URL) async throws -> Void
+    ) {
         guard let client, let script, !isApplying, !isRendering else { return }
         isApplying = true
         Task {
@@ -435,8 +564,10 @@ public final class AppModel {
                 try await change(client, script)
                 if let before, (try? Data(contentsOf: script)) != before {
                     registerUndo(restoring: before)
+                    reloadEditorText()
                 }
-                await refresh(wholeScript: false)
+                await refresh(wholeScript: wholeScript)
+                if wholeScript { await loadCast() }
             } catch {
                 notice = Notice(message: describe(error), tone: .critical)
             }
@@ -461,7 +592,11 @@ public final class AppModel {
             let current = try Data(contentsOf: script)
             try data.write(to: script, options: .atomic)
             registerUndo(restoring: current)
-            Task { await refresh(wholeScript: true) }
+            reloadEditorText()
+            Task {
+                await refresh(wholeScript: true)
+                await loadCast()
+            }
         } catch {
             notice = Notice(message: describe(error), tone: .critical)
         }

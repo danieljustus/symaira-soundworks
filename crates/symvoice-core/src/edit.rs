@@ -298,6 +298,92 @@ pub fn set_speaker(
     Ok(splice(source, vec![(span, prefix)]))
 }
 
+/// Names a voice for a speaker in the head of the script (`voices:`), or with
+/// `None` removes the entry so the name refers to the library voice of that
+/// name again. The rest of the head stays as written.
+///
+/// # Errors
+/// Returns an error when a name is not valid or the speaker has a voice
+/// defined inline in the head, which is edited by hand.
+pub fn set_cast(source: &str, speaker: &str, voice: Option<&str>) -> Result<String> {
+    let valid = |name: &str| {
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+    };
+    if !valid(speaker) || voice.is_some_and(|v| !valid(v)) {
+        return Err(edit_error(
+            "speaker and voice names use letters, digits, - and _",
+        ));
+    }
+    let entry = voice.map(|voice| format!("  {speaker}: {voice}\n"));
+    let (yaml, _) = crate::script::split_front_matter(source);
+    let Some(yaml) = yaml else {
+        return Ok(match entry {
+            Some(entry) => format!("---\nvoices:\n{entry}---\n\n{source}"),
+            None => source.to_owned(),
+        });
+    };
+    let base = yaml.as_ptr() as usize - source.as_ptr() as usize;
+    let mut lines = Vec::new();
+    let mut offset = base;
+    for line in yaml.split_inclusive('\n') {
+        lines.push((offset, line));
+        offset += line.len();
+    }
+    let at = |i: usize| lines.get(i).map_or(base + yaml.len(), |l| l.0);
+    let Some(head) = lines
+        .iter()
+        .position(|(_, l)| l.trim_end() == "voices:" || l.trim_end() == "voices: {}")
+    else {
+        if lines.iter().any(|(_, l)| l.starts_with("voices:")) {
+            return Err(edit_error(
+                "the voices of this script are written inline; edit them by hand",
+            ));
+        }
+        let end = base + yaml.len();
+        let block = entry
+            .map(|entry| format!("voices:\n{entry}"))
+            .unwrap_or_default();
+        return Ok(splice(source, vec![(Span::new(end, end), block)]));
+    };
+    let mut edits = Vec::new();
+    if lines[head].1.trim_end() == "voices: {}" {
+        edits.push((
+            Span::new(lines[head].0, at(head + 1)),
+            "voices:\n".to_owned(),
+        ));
+    }
+    let block_end = (head + 1..lines.len())
+        .find(|&i| !lines[i].1.starts_with([' ', '\t']) && !lines[i].1.trim().is_empty())
+        .unwrap_or(lines.len());
+    let found = (head + 1..block_end).find(|&i| {
+        lines[i]
+            .1
+            .trim_start()
+            .split_once(':')
+            .is_some_and(|(name, _)| name.trim().eq_ignore_ascii_case(speaker))
+    });
+    match found {
+        Some(i) => {
+            let value = lines[i].1.split_once(':').map_or("", |(_, v)| v.trim());
+            if value.is_empty() {
+                return Err(edit_error(format!(
+                    "the voice of {speaker} is defined in the head; edit it by hand"
+                )));
+            }
+            edits.push((Span::new(lines[i].0, at(i + 1)), entry.unwrap_or_default()));
+        }
+        None => {
+            if let Some(entry) = entry {
+                edits.push((Span::new(at(block_end), at(block_end)), entry));
+            }
+        }
+    }
+    Ok(splice(source, edits))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -424,5 +510,32 @@ mod tests {
         let edited = set_speaker(SOURCE, &script, &plan, 5, None).unwrap();
         assert!(edited.contains("\n{leise} „Wirklich?“"));
         assert!(set_speaker(SOURCE, &script, &plan, 2, Some("a b")).is_err());
+    }
+
+    #[test]
+    fn a_speaker_gets_a_voice_in_the_head_and_loses_it_again() {
+        let source = "---\ntitle: Buch\nvoices:\n  anna: mira\nvoice: yan\n---\n\n@ben: Hallo.\n";
+        let added = set_cast(source, "ben", Some("yan")).unwrap();
+        assert_eq!(
+            added,
+            "---\ntitle: Buch\nvoices:\n  anna: mira\n  ben: yan\nvoice: yan\n---\n\n@ben: Hallo.\n"
+        );
+        let changed = set_cast(&added, "Anna", Some("yan")).unwrap();
+        assert!(changed.contains("  Anna: yan\n") && !changed.contains("mira"));
+        let removed = set_cast(&changed, "ben", None).unwrap();
+        assert!(!removed.contains("ben: yan"));
+        assert!(crate::script::parse(&removed).is_ok());
+        // No voices yet, and no head at all.
+        assert_eq!(
+            set_cast("---\ntitle: B\n---\n\nText.\n", "anna", Some("mira")).unwrap(),
+            "---\ntitle: B\nvoices:\n  anna: mira\n---\n\nText.\n"
+        );
+        assert_eq!(
+            set_cast("Text.\n", "anna", Some("mira")).unwrap(),
+            "---\nvoices:\n  anna: mira\n---\n\nText.\n"
+        );
+        assert!(set_cast(source, "an na", Some("yan")).is_err());
+        let inline = "---\nvoices:\n  anna:\n    ref: a.wav\n---\n\nText.\n";
+        assert!(set_cast(inline, "anna", Some("yan")).is_err());
     }
 }
