@@ -12,6 +12,9 @@ track: every pause and every stressed word can be found, heard and changed.
 - **German first, English second.**
 - **macOS on Apple silicon** for now.
 
+**Status:** early development, not released. Install from source with `make install`; there is no
+signed build or Homebrew package yet.
+
 ## Install
 
 ```sh
@@ -181,3 +184,7 @@ make apple-check   # Swift tests, app build, texts, interface review
 ```
 
 Build output goes outside the repository (see the `Makefile`).
+
+## License
+
+Apache-2.0, see [LICENSE](LICENSE).
