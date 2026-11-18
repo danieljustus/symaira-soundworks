@@ -24,8 +24,8 @@ targets:
     platform: macOS
     sources:
       - path: App/SymairaVoice
-      # Provisional: the approved K1v2 umbrella package Symaira-S-R1, unmodified, as in
-      # symaira-learning. Replace it with an approved Voice icon; never redraw it here.
+      # Approved K1v2 Voice icon (2026-11-18): Symaira S with a waveform glyph.
+      # Rendered by the shared K1v2 pipeline; replace the whole package, never redraw it here.
       - path: App/AppIcon.icon
     dependencies:
       - package: SymairaVoicePackages

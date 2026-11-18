@@ -1,5 +1,7 @@
 # Symaira Voice
 
+![Symaira Voice](docs/assets/social-preview.png)
+
 Audiobooks, podcasts and speech from text, on this Mac.
 
 `symvoice` turns a text into audio sentence by sentence, with a voice model that runs locally
@@ -171,8 +173,6 @@ Decisions are recorded in [docs/adr](docs/adr), what was looked at before buildi
   timbre only, which can sound slightly different (`symvoice check` says where).
 - Cloud voices (OpenAI-compatible, ElevenLabs) are written against the published interfaces and
   tested for the requests they send, not against the services themselves.
-- The app icon is provisional: the approved Symaira S without a Voice mark, as in Symaira
-  Learning, until a Voice icon is approved.
 - The app is not sandboxed ([ADR 0003](docs/adr/0003-app-drives-the-command-line.md)).
 
 ## Development
