@@ -27,11 +27,14 @@ struct Inspector: View {
                         segment: model.selection.flatMap { chapter.timeline.segmentBeforePause(at: $0) }
                     )
                     .id("\(model.selection ?? -1) \(pause.ms)")
+                case .sound(let sound):
+                    SoundInspector(sound: sound)
+                        .id("\(sound.index) \(sound.description) \(sound.seconds) \(sound.gainDb) \(sound.take)")
                 case nil:
                     Text(L("Nothing Selected"))
                         .symairaText(.heading)
                         .foregroundStyle(SymairaTokens.ink)
-                    Text(L("Select a sentence or a pause in the track or in the script to change it. Drag the right edge of a pause in the track to make it longer or shorter."))
+                    Text(L("Select a sentence, a pause or a sound in the track or in the script to change it. Drag the right edge of a pause in the track to make it longer or shorter."))
                         .symairaText(.caption)
                         .foregroundStyle(SymairaTokens.ink3)
                 }
@@ -77,7 +80,7 @@ private struct RangeInspector: View {
     }
 }
 
-private struct SectionLabel: View {
+struct SectionLabel: View {
     let text: String
 
     init(_ text: String) { self.text = text }

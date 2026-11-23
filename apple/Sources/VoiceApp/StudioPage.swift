@@ -201,7 +201,10 @@ private struct Workbench: View {
                         .progressViewStyle(SymairaProgressStyle())
                     Text(
                         progress.of == 0
-                            ? L("Starting the voice model…") : L("%d of %d sentences done", progress.done, progress.of)
+                            ? L("Starting the voice model…")
+                            : progress.sounds
+                                ? L("%d of %d sounds made", progress.done, progress.of)
+                                : L("%d of %d sentences done", progress.done, progress.of)
                     )
                     .font(SymairaTypography.caption.monospacedDigit())
                     .foregroundStyle(SymairaTokens.ink2)
@@ -232,6 +235,10 @@ private struct Workbench: View {
                         .help(L("Previous Match (Left Arrow)"))
                     SymairaIconButton(L("Next Match"), icon: .forward) { model.step(forward: true) }
                         .help(L("Next Match (Right Arrow)"))
+                    Button(L("Sound…")) { model.openSoundLab() }
+                        .symairaButtonStyle(.secondary)
+                        .disabled(model.isRendering || model.isApplying)
+                        .help(L("Try music or a sound effect from a description and put it into the script."))
                     Spacer(minLength: SymairaSpacing.medium)
                     Button(L("Whole Chapter")) { model.zoomToFit() }
                         .symairaButtonStyle(.secondary)
@@ -272,6 +279,9 @@ private struct Workbench: View {
         .background(TransportKeys { code, modifiers in key(code, modifiers) })
         .sheet(isPresented: $model.showsExport) {
             ExportSheet().environment(model)
+        }
+        .sheet(item: $model.soundLab) { request in
+            SoundLab(request: request).environment(model)
         }
     }
 

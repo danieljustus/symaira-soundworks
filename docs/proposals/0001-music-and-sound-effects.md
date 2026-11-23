@@ -1,8 +1,9 @@
 # Music and sound effects
 
-> **Status:** accepted 23 November 2026 (Daniel): name Symaira Soundworks, command `symsound`;
-> stages 0 and 1 approved for building, stages 2 to 4 approved as the plan. Stages 0 and 1 are
-> built (`symsound sfx`, `symsound music`).
+> **Status:** accepted 23 November 2026 (Daniel): name Symaira Soundworks, command `symsound`.
+> All stages are built: single sounds (`symsound sfx`, `symsound music`), lists (`--list`),
+> sound marks in scripts with ducking and a stereo mix, and the sound lane, inspector and
+> trial window of the app.
 > **Depends on:** nothing outside this repository.
 > **Produces:** code in stages; every stage is useful on its own.
 
@@ -248,16 +249,17 @@ for scripts without the new marks, or exports of such scripts.
    | Symaira Studio | room for images and video | a name without a core; images and video are not planned here (section 2) |
 
    The tool is not released, so a renaming cost least now.
-2. **Effects under speech.** Whether `[sfx: …]` waits by default or lays under the speech is
-   decided with the first real script in stage 3.
+2. **Effects under speech.** Decided: `[sfx: …]` waits by default; `~` lays it under the next
+   sentence. In the first real script (a door before a sentence, a cannon under one) the wait was
+   what a door needs and `~` what a distant boom needs.
 3. **Registration with Stability AI** for commercial use, before a release that advertises it.
 
 ## 9. Revisions to existing documents when accepted
 
-- [ ] `README.md`: what the tool makes, the `music` and `sfx` commands, the model and its licence, download size.
-- [ ] `docs/script-format.md`: the three marks; audio tags no longer start with `music:`, `ambience:`, `sfx:`.
-- [ ] `contracts/engine-protocol.md`: version 2, op `compose`, the third worker.
-- [ ] `docs/adr/0004-…`: one model for speech, one for sound, three processes.
-- [ ] `docs/research.md`: the measurements of section 4.
-- [ ] `AGENTS.md`: sound clips are hashed like speech clips.
+- [x] `README.md`: what the tool makes, the `music` and `sfx` commands, the model and its licence, download size.
+- [x] `docs/script-format.md`: the three marks; audio tags no longer start with `music:`, `ambience:`, `sfx:`.
+- [x] `contracts/engine-protocol.md`: version 2, op `compose`, the third worker.
+- [x] `docs/adr/0004-…`: one model for speech, one for sound, three processes.
+- [x] `docs/research.md`: the measurements of section 4.
+- [x] `AGENTS.md`: sound clips are hashed like speech clips.
 - [ ] `../docs/product-boundaries.md` (workspace) if the name or the product description changes.

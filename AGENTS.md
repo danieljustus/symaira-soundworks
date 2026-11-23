@@ -13,8 +13,10 @@ Read `README.md` first. This file only adds what is easy to get wrong.
   spoken to over the protocol in `contracts/engine-protocol.md`; change both sides together.
 - Speaking and listening run in two worker processes on purpose (ADR 0001); composing music and
   sound effects (`sfx`, `music`) runs in a third (ADR 0004). Never load two models in one.
-- Sound is stereo at the model's 44.1 kHz and lives in `sound.rs`, outside the mono 48 kHz
-  workspace of speech.
+- Sound is stereo and lives in `sound.rs`: files of `sfx`, `music` and lists keep the model's
+  44.1 kHz; sound clips of a script are 48 kHz stereo, placed in `render.rs` and mixed in
+  `soundmix.rs` into `full.wav` next to the mono speech mix, which stays what the waveform shows.
+  A script without sound marks must render and export exactly as before.
 - No key in a file: `api_key` in the configuration is a secret reference.
 - Interface work follows the Symaira interface guidelines (`symaira-corekit/swift/GUIDELINES.md`,
   pin in `apple/Package.swift`). Every text goes through `L("...")` and gets a German entry in
@@ -43,6 +45,7 @@ arguments, so a test copy never needs the settings of the installed one.
 
 - Rust: unit tests next to the code; fixtures are real output, not invented.
 - `apple/Tests/VoiceKitTests`: what the app reads, against a timeline and peaks file that
-  `symsound render` wrote for `examples/demo.voice.md`.
+  `symsound render` wrote for `examples/demo.voice.md`, and `sounds-timeline.json`, a rendered
+  chapter with every kind of sound mark.
 - `apple/Tests/VoiceAppTests`: the state of the app against a stand-in for the tool
   (open, edit, undo, redo, refusal).

@@ -4,7 +4,9 @@
 //!
 //! ```text
 //! clips/<key>.wav      one immutable clip per segment, with <key>.json beside it
-//! chapters/001/        mix.wav, mix.pk (peaks) and timeline.json per chapter
+//! sounds/<key>.wav     one clip per sound mark (48 kHz float stereo)
+//! chapters/001/        mix.wav (speech), mix.pk (peaks) and timeline.json per chapter;
+//!                      full.wav, the stereo mix with the sounds, when the script has any
 //! project.json         overview of all chapters
 //! takes.json           which take of a segment is in use
 //! ```
@@ -18,8 +20,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::audio::{self, MixWriter};
-use crate::plan::{Chapter, Item, Pause, Plan, Segment, Takes, uses_prompt};
+use crate::engine::ComposeRequest;
+use crate::plan::{Chapter, Cue, Item, Pause, Plan, Segment, Takes, uses_prompt};
 use crate::script::Warning;
+use crate::sound;
+use crate::soundmix::{self, Placed};
 use crate::synth::{Synth, SynthRequest};
 use crate::verify::{self, Check};
 use crate::words::{self, WordTime};
@@ -73,6 +78,12 @@ impl Workspace {
     #[must_use]
     pub fn clip(&self, key: &str) -> PathBuf {
         self.root.join("clips").join(format!("{key}.wav"))
+    }
+
+    /// A clip of music or a sound effect: `sounds/<key>.wav`.
+    #[must_use]
+    pub fn sound(&self, key: &str) -> PathBuf {
+        self.root.join("sounds").join(format!("{key}.wav"))
     }
 
     #[must_use]
@@ -230,6 +241,22 @@ pub enum TimelineItem {
         #[serde(flatten)]
         pause: Pause,
     },
+    /// A sound mark. A sound effect the speech waits for takes `samples` of the speech mix
+    /// (silence there); a bed covers `samples` of the stereo mix and none of the speech mix.
+    Sound {
+        start: u64,
+        samples: u64,
+        status: Status,
+        #[serde(flatten)]
+        cue: Box<Cue>,
+        /// Gain the clip got to reach its level against the speech, in dB.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        gain_db_applied: Option<f64>,
+        /// How long the sound is heard in the stereo mix, in samples from `start`; also set
+        /// for an effect under speech, whose `samples` are 0.
+        #[serde(default)]
+        audible: u64,
+    },
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -239,6 +266,16 @@ pub struct Counts {
     pub review: usize,
     pub bad: usize,
     pub missing: usize,
+    /// Sound marks that need a clip, and how many of them have none yet.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub sounds: usize,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub sounds_missing: usize,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+const fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl Counts {
@@ -250,6 +287,23 @@ impl Counts {
             Status::Bad => self.bad += 1,
             Status::Missing => self.missing += 1,
         }
+    }
+
+    fn add_sound(&mut self, missing: bool) {
+        self.sounds += 1;
+        if missing {
+            self.sounds_missing += 1;
+        }
+    }
+
+    fn sum(&mut self, other: &Self) {
+        self.segments += other.segments;
+        self.ok += other.ok;
+        self.review += other.review;
+        self.bad += other.bad;
+        self.missing += other.missing;
+        self.sounds += other.sounds;
+        self.sounds_missing += other.sounds_missing;
     }
 }
 
@@ -265,6 +319,10 @@ pub struct Timeline {
     pub mix: String,
     pub peaks: String,
     pub peak_bucket: u32,
+    /// The stereo mix with music and sound effects, when the script has sound marks. It is
+    /// what plays and what is exported; `mix` stays the speech alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sound_mix: Option<String>,
     pub counts: Counts,
     pub items: Vec<TimelineItem>,
 }
@@ -278,6 +336,9 @@ pub struct ChapterInfo {
     pub samples: u64,
     pub seconds: f64,
     pub counts: Counts,
+    /// `full.wav` when the chapter is mixed with sounds; the export uses it instead of `mix.wav`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound_mix: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -336,6 +397,22 @@ pub enum Event {
         segments: usize,
         to_synthesise: usize,
         chapters: usize,
+        /// Clips of music and sound effects still to make.
+        #[serde(skip_serializing_if = "is_zero")]
+        sounds_to_make: usize,
+    },
+    /// A clip of music or a sound effect was made.
+    Sound {
+        index: usize,
+        done: usize,
+        of: usize,
+        seconds: f64,
+        synth_ms: u64,
+        description: String,
+    },
+    SoundFailed {
+        index: usize,
+        message: String,
     },
     Clip {
         index: usize,
@@ -554,6 +631,63 @@ pub fn unused_clips(plan: &Plan, ws: &Workspace) -> Result<Vec<PathBuf>> {
     Ok(unused)
 }
 
+/// Clips in the sound store that the plan does not use.
+///
+/// # Errors
+/// Returns an error when the store cannot be read.
+pub fn unused_sounds(plan: &Plan, ws: &Workspace) -> Result<Vec<PathBuf>> {
+    let dir = ws.root().join("sounds");
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(Error::io(&dir, e)),
+    };
+    let used: std::collections::BTreeSet<&str> = plan.cues().map(|c| c.key.as_str()).collect();
+    let mut unused = Vec::new();
+    for entry in entries {
+        let path = entry.map_err(|e| Error::io(&dir, e))?.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let key = name.split('.').next().unwrap_or(name);
+        if name.contains(".raw") || !used.contains(key) {
+            unused.push(path);
+        }
+    }
+    unused.sort();
+    Ok(unused)
+}
+
+/// Makes the clip of one sound mark and stores it at the workspace's rate.
+fn produce_sound(cue: &Cue, ws: &Workspace, studio: &mut dyn Synth) -> Result<u64> {
+    let target = ws.sound(&cue.key);
+    let dir = target.parent().expect("sound has a directory");
+    std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
+    let raw = dir.join(format!("{}.raw.wav", cue.key));
+    let synth_ms = studio
+        .compose(&ComposeRequest {
+            text: &cue.description,
+            seconds: cue.make_seconds,
+            steps: sound::STEPS,
+            cfg: sound::CFG,
+            seed: cue.seed,
+            out: &raw,
+        })?
+        .ok_or_else(|| {
+            Error::Other("this backend cannot make music or sound effects".to_owned())
+        })?;
+    let rate = hound::WavReader::open(&raw)
+        .map(|r| r.spec().sample_rate)
+        .ok();
+    let result = if rate == Some(SAMPLE_RATE) {
+        std::fs::rename(&raw, &target).map_err(|e| Error::io(&target, e))
+    } else {
+        sound::convert(&raw, &target, SAMPLE_RATE)
+    };
+    let _ = std::fs::remove_file(&raw);
+    result.map(|()| synth_ms)
+}
+
 /// A rendered segment that is worth a second listen.
 #[derive(Clone, Debug, Serialize)]
 pub struct Finding {
@@ -646,6 +780,8 @@ fn assemble(
     let mut mix = MixWriter::create(&dir.join("mix.wav"))?;
     let mut items = Vec::with_capacity(chapter.items.len());
     let mut counts = Counts::default();
+    // Sound marks with their clip, laid out once the level of the speech is known.
+    let mut sounds: Vec<(usize, Option<sound::Stereo>)> = Vec::new();
     for item in &chapter.items {
         let start = mix.position();
         match item {
@@ -656,6 +792,51 @@ fn assemble(
                     start,
                     samples,
                     pause: pause.clone(),
+                });
+            }
+            Item::Sound(cue) => {
+                let clip = if cue.stop {
+                    None
+                } else {
+                    let path = ws.sound(&cue.key);
+                    path.is_file()
+                        .then(|| sound::read_stereo(&path))
+                        .transpose()?
+                };
+                let missing = !cue.stop && clip.is_none();
+                if !cue.stop {
+                    counts.add_sound(missing);
+                }
+                let clip = clip.map(|mut audio| {
+                    let frames = (f64::from(cue.seconds) * f64::from(audio.rate)).round() as usize;
+                    if cue.layer.is_bed() {
+                        sound::make_loop(&audio, frames)
+                    } else {
+                        audio.left.truncate(frames);
+                        audio.right.truncate(frames);
+                        sound::trim_tail(&mut audio);
+                        audio
+                    }
+                });
+                // The speech waits for an effect: its length is silence in the speech mix.
+                let samples = if cue.waits() {
+                    let samples = clip.as_ref().map_or_else(
+                        || (f64::from(cue.seconds) * f64::from(SAMPLE_RATE)) as u64,
+                        |audio| audio.frames() as u64,
+                    );
+                    mix.silence(samples)?;
+                    samples
+                } else {
+                    0
+                };
+                sounds.push((items.len(), clip));
+                items.push(TimelineItem::Sound {
+                    start,
+                    samples,
+                    status: if missing { Status::Missing } else { Status::Ok },
+                    cue: Box::new(cue.clone()),
+                    gain_db_applied: None,
+                    audible: 0,
                 });
             }
             Item::Segment(segment) => {
@@ -710,6 +891,12 @@ fn assemble(
         }
     }
     let samples = mix.finish(&dir.join("mix.pk"))?;
+    let sound_mix = if plan.has_sounds() {
+        mix_sounds(&dir, samples, &mut items, sounds)?;
+        Some("full.wav".to_owned())
+    } else {
+        None
+    };
     let timeline = Timeline {
         schema: SCHEMA_VERSION,
         sample_rate: SAMPLE_RATE,
@@ -720,11 +907,87 @@ fn assemble(
         mix: "mix.wav".to_owned(),
         peaks: "mix.pk".to_owned(),
         peak_bucket: audio::PEAK_BUCKET,
+        sound_mix,
         counts,
         items,
     };
     write_json(&dir.join("timeline.json"), &timeline)?;
     Ok(timeline)
+}
+
+/// Places the sounds of a chapter at their level against its speech, sets how long each bed
+/// lasts in the timeline and writes `full.wav`.
+fn mix_sounds(
+    dir: &Path,
+    total: u64,
+    items: &mut [TimelineItem],
+    sounds: Vec<(usize, Option<sound::Stereo>)>,
+) -> Result<()> {
+    let speech_mix = dir.join("mix.wav");
+    let speech = soundmix::speech_loudness(&speech_mix)?;
+    let spans: Vec<(u64, u64)> = items
+        .iter()
+        .filter_map(|item| match item {
+            TimelineItem::Segment {
+                start,
+                samples,
+                status,
+                lead,
+                trail,
+                ..
+            } if *status != Status::Missing => {
+                Some((start + lead, (start + samples).saturating_sub(*trail)))
+            }
+            _ => None,
+        })
+        .collect();
+    // Where each mark sits, to find where a bed ends.
+    let marks: Vec<(usize, u64, crate::script::SoundLayer)> = sounds
+        .iter()
+        .filter_map(|(index, _)| match &items[*index] {
+            TimelineItem::Sound { start, cue, .. } => Some((*index, *start, cue.layer)),
+            _ => None,
+        })
+        .collect();
+    let mut placed = Vec::new();
+    for (index, clip) in sounds {
+        let TimelineItem::Sound {
+            start,
+            samples,
+            cue,
+            gain_db_applied,
+            audible,
+            ..
+        } = &mut items[index]
+        else {
+            continue;
+        };
+        let end = if cue.layer.is_bed() {
+            marks
+                .iter()
+                .find(|(other, at, layer)| *other > index && *layer == cue.layer && *at >= *start)
+                .map_or(total, |(_, at, _)| *at)
+        } else {
+            *start + clip.as_ref().map_or(0, |a| a.frames() as u64)
+        };
+        if cue.layer.is_bed() && !cue.stop {
+            *samples = end.saturating_sub(*start);
+        }
+        if !cue.stop {
+            *audible = end.saturating_sub(*start);
+        }
+        let Some(mut audio) = clip else { continue };
+        let target = speech + soundmix::layer_level(cue.layer) + f64::from(cue.gain_db);
+        let level = sound::normalize(&mut audio, target);
+        *gain_db_applied = Some(level.gain_db);
+        placed.push(Placed {
+            layer: cue.layer,
+            start: *start,
+            end,
+            audio,
+        });
+    }
+    soundmix::mixdown(&speech_mix, &dir.join("full.wav"), &spans, &placed)
 }
 
 /// Renders a plan into its workspace.
@@ -794,6 +1057,21 @@ pub fn render(
     if let Some(limit) = options.limit {
         todo.truncate(limit);
     }
+    // Sounds are made after all speech: the voice worker is gone by then.
+    let mut sounds_todo: Vec<&Cue> = Vec::new();
+    if options.synth {
+        for cue in plan
+            .chapters
+            .iter()
+            .filter(|c| selected(c))
+            .flat_map(Chapter::cues)
+            .filter(|c| !c.stop)
+        {
+            if !ws.sound(&cue.key).is_file() && !sounds_todo.iter().any(|c| c.key == cue.key) {
+                sounds_todo.push(cue);
+            }
+        }
+    }
     on_event(&Event::Start {
         segments: plan
             .chapters
@@ -803,6 +1081,7 @@ pub fn render(
             .sum(),
         to_synthesise: todo.len(),
         chapters: plan.chapters.iter().filter(|c| selected(c)).count(),
+        sounds_to_make: sounds_todo.len(),
     });
 
     let of = todo.len();
@@ -843,6 +1122,37 @@ pub fn render(
         }
     }
 
+    let of = sounds_todo.len();
+    let mut made = 0;
+    let mut failed = 0;
+    for (n, cue) in sounds_todo.into_iter().enumerate() {
+        match produce_sound(cue, ws, studio) {
+            Ok(synth_ms) => {
+                made += 1;
+                on_event(&Event::Sound {
+                    index: cue.index,
+                    done: n + 1,
+                    of,
+                    seconds: f64::from(cue.make_seconds),
+                    synth_ms,
+                    description: cue.description.clone(),
+                });
+            }
+            Err(e) => {
+                failed += 1;
+                on_event(&Event::SoundFailed {
+                    index: cue.index,
+                    message: e.to_string(),
+                });
+                // The model cannot be had at all: stop asking for every mark. The speech
+                // stays rendered; the marks stay missing.
+                if made == 0 && failed >= 2 {
+                    break;
+                }
+            }
+        }
+    }
+
     let usual: BTreeMap<String, f64> = paces
         .iter()
         .filter_map(|(voice, values)| median(values).map(|m| (voice.clone(), m)))
@@ -871,6 +1181,7 @@ pub fn render(
                 samples: timeline.samples,
                 seconds: timeline.seconds,
                 counts: timeline.counts,
+                sound_mix: timeline.sound_mix,
             });
         } else if let Some(previous) = read_chapter_info(ws, chapter, &dir) {
             chapters.push(previous);
@@ -879,6 +1190,9 @@ pub fn render(
             for _ in chapter.segments() {
                 counts.add(Status::Missing);
             }
+            for cue in chapter.cues().filter(|c| !c.stop) {
+                counts.add_sound(!ws.sound(&cue.key).is_file());
+            }
             chapters.push(ChapterInfo {
                 index: chapter.index,
                 title: chapter.title.clone(),
@@ -886,15 +1200,12 @@ pub fn render(
                 samples: 0,
                 seconds: 0.0,
                 counts,
+                sound_mix: None,
             });
         }
         let info = chapters.last().expect("just pushed");
         seconds += info.seconds;
-        totals.segments += info.counts.segments;
-        totals.ok += info.counts.ok;
-        totals.review += info.counts.review;
-        totals.bad += info.counts.bad;
-        totals.missing += info.counts.missing;
+        totals.sum(&info.counts);
     }
     let project = Project {
         schema: SCHEMA_VERSION,
@@ -926,6 +1237,8 @@ fn read_chapter_info(ws: &Workspace, chapter: &Chapter, dir: &str) -> Option<Cha
         samples: u64,
         seconds: f64,
         counts: Counts,
+        #[serde(default)]
+        sound_mix: Option<String>,
     }
     let text = std::fs::read_to_string(ws.chapter_dir(chapter.index).join("timeline.json")).ok()?;
     let head: Head = serde_json::from_str(&text).ok()?;
@@ -936,6 +1249,7 @@ fn read_chapter_info(ws: &Workspace, chapter: &Chapter, dir: &str) -> Option<Cha
         samples: head.samples,
         seconds: head.seconds,
         counts: head.counts,
+        sound_mix: head.sound_mix,
     })
 }
 
@@ -997,6 +1311,26 @@ pub(crate) mod tests {
             self.second_asked += 1;
             Ok(self.second.clone())
         }
+
+        /// A sound: half of it a tone that is louder on the left, the rest silence.
+        fn compose(&mut self, request: &ComposeRequest<'_>) -> Result<Option<u64>> {
+            self.calls.push(format!("sound: {}", request.text));
+            let frames = (f64::from(request.seconds) * f64::from(SAMPLE_RATE)) as usize;
+            let tone = |i: usize, gain: f32| {
+                if i < frames / 2 {
+                    (i as f32 * 0.03).sin() * gain
+                } else {
+                    0.0
+                }
+            };
+            let audio = sound::Stereo {
+                rate: SAMPLE_RATE,
+                left: (0..frames).map(|i| tone(i, 0.4)).collect(),
+                right: (0..frames).map(|i| tone(i, 0.2)).collect(),
+            };
+            sound::write_stereo(request.out, &audio)?;
+            Ok(Some(3))
+        }
     }
 
     pub(crate) fn fixture(dir: &Path, source: &str) -> (PathBuf, Plan, Workspace) {
@@ -1051,7 +1385,8 @@ pub(crate) mod tests {
             Event::Start {
                 segments: 6,
                 to_synthesise: 5,
-                chapters: 2
+                chapters: 2,
+                sounds_to_make: 0
             }
         ));
 
@@ -1253,5 +1588,113 @@ pub(crate) mod tests {
         assert_eq!(project.chapters[1].counts.ok, 1);
         assert_eq!(project.chapters[1].counts.missing, 1);
         assert_eq!(project.chapters[0].counts.missing, 4);
+    }
+
+    #[test]
+    fn sounds_are_made_after_the_speech_and_mixed_in_stereo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = "# Eins\n\n[music: calm piano {2s}]\n\nErster Satz hier.\n\n[sfx: door creaks {1s}]\n\nZweiter Satz hier.\n";
+        let (_, plan, ws) = fixture(tmp.path(), source);
+        let mut tone = Tone::new();
+        let mut events = Vec::new();
+        let project = render(&plan, &ws, &mut tone, &RenderOptions::default(), &mut |e| {
+            events.push(e.clone());
+        })
+        .unwrap();
+        assert_eq!(
+            tone.calls,
+            [
+                "Eins",
+                "Erster Satz hier.",
+                "Zweiter Satz hier.",
+                "sound: calm piano",
+                "sound: door creaks"
+            ]
+        );
+        assert!(matches!(
+            events[0],
+            Event::Start {
+                sounds_to_make: 2,
+                ..
+            }
+        ));
+        assert_eq!(project.counts.sounds, 2);
+        assert_eq!(project.counts.sounds_missing, 0);
+        assert_eq!(project.chapters[0].sound_mix.as_deref(), Some("full.wav"));
+
+        let text = std::fs::read_to_string(ws.chapter_dir(0).join("timeline.json")).unwrap();
+        let timeline: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(timeline["sound_mix"], "full.wav");
+        let items = timeline["items"].as_array().unwrap();
+        let sounds: Vec<&serde_json::Value> =
+            items.iter().filter(|i| i["type"] == "sound").collect();
+        assert_eq!(sounds.len(), 2);
+        // The bed runs to the end of the chapter; the effect is its clip without the silent half.
+        assert_eq!(
+            sounds[0]["samples"].as_u64().unwrap(),
+            timeline["samples"].as_u64().unwrap() - sounds[0]["start"].as_u64().unwrap()
+        );
+        let effect = sounds[1]["samples"].as_u64().unwrap();
+        assert!(effect > 24_000 && effect < 30_000, "{effect}");
+        assert_eq!(sounds[0]["audible"], sounds[0]["samples"]);
+        assert_eq!(sounds[1]["audible"].as_u64().unwrap(), effect);
+        // The speech mix keeps its positions: items without a bed add up to its length.
+        let mut position = 0;
+        for item in items {
+            assert_eq!(item["start"], position);
+            if !(item["type"] == "sound" && item["layer"] == "music") {
+                position += item["samples"].as_u64().unwrap();
+            }
+        }
+        let (mix, _) = audio::read_wav(&ws.chapter_dir(0).join("mix.wav")).unwrap();
+        assert_eq!(mix.len() as u64, position);
+        let full = sound::read_stereo(&ws.chapter_dir(0).join("full.wav")).unwrap();
+        assert_eq!(full.frames() as u64, position);
+        // The effect is in the stereo mix, louder on the left as it was made.
+        let at = sounds[1]["start"].as_u64().unwrap() as usize + 2000;
+        let (l, r): (f32, f32) = (
+            full.left[at..at + 400].iter().map(|v| v.abs()).sum(),
+            full.right[at..at + 400].iter().map(|v| v.abs()).sum(),
+        );
+        assert!(l > r * 1.5, "{l} {r}");
+
+        // Nothing new the second time; a changed sound is the only new clip.
+        let mut again = Tone::new();
+        render(
+            &plan,
+            &ws,
+            &mut again,
+            &RenderOptions::default(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(again.calls.is_empty());
+        let (_, changed, _) = fixture(tmp.path(), &source.replace("door creaks", "door slams"));
+        let mut third = Tone::new();
+        render(
+            &changed,
+            &ws,
+            &mut third,
+            &RenderOptions::default(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(third.calls, ["sound: door slams"]);
+        assert_eq!(unused_sounds(&changed, &ws).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_layout_without_sound_clips_counts_them_missing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = "Ein Satz.\n\n[sfx: door creaks {2s}]\n";
+        let (_, plan, ws) = fixture(tmp.path(), source);
+        let mut tone = Tone::new();
+        let options = RenderOptions {
+            synth: false,
+            ..RenderOptions::default()
+        };
+        let project = render(&plan, &ws, &mut tone, &options, &mut |_| {}).unwrap();
+        assert_eq!(project.counts.sounds_missing, 1);
+        assert!(tone.calls.is_empty());
     }
 }

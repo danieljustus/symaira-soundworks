@@ -1,6 +1,36 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@ %d": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %d"
+          }
+        }
+      }
+    },
+    "%@ (not made yet)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (noch nicht erzeugt)"
+          }
+        }
+      }
+    },
+    "%@ ends here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ endet hier."
+          }
+        }
+      }
+    },
     "%@ long, touches %d sentences.": {
       "localizations": {
         "de": {
@@ -21,12 +51,62 @@
         }
       }
     },
+    "%@ loop, runs until the next mark of its kind.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schleife von %@, läuft bis zur nächsten Marke derselben Art."
+          }
+        }
+      }
+    },
     "%@ of %@": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "%@ von %@"
+          }
+        }
+      }
+    },
+    "%@, not made yet. Render to make it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, noch nicht erzeugt. Rendern erzeugt den Klang."
+          }
+        }
+      }
+    },
+    "%@, the speech waits for it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, die Sprache wartet darauf."
+          }
+        }
+      }
+    },
+    "%@, under the next sentence.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, unter dem nächsten Satz."
+          }
+        }
+      }
+    },
+    "%@: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %@"
           }
         }
       }
@@ -97,6 +177,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "%d von %d Sätzen fertig"
+          }
+        }
+      }
+    },
+    "%d of %d sounds made": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d von %d Klängen erzeugt"
+          }
+        }
+      }
+    },
+    "%d s": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d s"
           }
         }
       }
@@ -221,6 +321,16 @@
         }
       }
     },
+    "Add Version %d to Script": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %d ins Skript übernehmen"
+          }
+        }
+      }
+    },
     "Add Voice": {
       "localizations": {
         "de": {
@@ -261,12 +371,52 @@
         }
       }
     },
+    "Against the usual level of an effect next to the speech.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bezogen auf die übliche Lautstärke eines Effekts neben der Sprache."
+          }
+        }
+      }
+    },
+    "Against the usual level under speech. Music and ambience are turned down while someone speaks.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bezogen auf die übliche Lautstärke unter der Sprache. Musik und Atmo werden leiser, solange jemand spricht."
+          }
+        }
+      }
+    },
     "All": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Alles"
+          }
+        }
+      }
+    },
+    "Amb.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atmo"
+          }
+        }
+      }
+    },
+    "Ambience": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atmo"
           }
         }
       }
@@ -307,6 +457,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wie gerendert"
+          }
+        }
+      }
+    },
+    "At most 190 seconds. Press Return to apply.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Höchstens 190 Sekunden. Mit Eingabetaste übernehmen."
           }
         }
       }
@@ -387,6 +547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abbrechen"
+          }
+        }
+      }
+    },
+    "Change Description": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beschreibung ändern"
           }
         }
       }
@@ -527,6 +697,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wähle ein Skript (.voice.md, .md oder .txt)."
+          }
+        }
+      }
+    },
+    "Chosen": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gewählt"
           }
         }
       }
@@ -687,6 +867,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Im Kopf des Skripts festgelegt."
+          }
+        }
+      }
+    },
+    "Describe the sound in English; the model understands English best.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Den Klang auf Englisch beschreiben; das Modell versteht Englisch am besten."
           }
         }
       }
@@ -991,6 +1181,16 @@
         }
       }
     },
+    "In English, e.g. rain on a window, distant thunder.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf Englisch, z. B. rain on a window, distant thunder."
+          }
+        }
+      }
+    },
     "In Place": {
       "localizations": {
         "de": {
@@ -1007,6 +1207,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Einfügen"
+          }
+        }
+      }
+    },
+    "Kind": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Art"
           }
         }
       }
@@ -1047,6 +1257,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Länge in Millisekunden"
+          }
+        }
+      }
+    },
+    "Length in seconds": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Länge in Sekunden"
+          }
+        }
+      }
+    },
+    "Length of the loop; the bed repeats until its next mark. Press Return to apply.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Länge der Schleife; der Klangteppich wiederholt sich bis zur nächsten Marke. Mit Eingabetaste übernehmen."
           }
         }
       }
@@ -1121,12 +1351,42 @@
         }
       }
     },
+    "Make Versions": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versionen erzeugen"
+          }
+        }
+      }
+    },
+    "Make several versions side by side and keep the one you like.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehrere Versionen nebeneinander erzeugen und die passende behalten."
+          }
+        }
+      }
+    },
     "Makes another take of this sentence with the next render.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Nimmt diesen Satz beim nächsten Rendern in einer weiteren Fassung auf."
+          }
+        }
+      }
+    },
+    "Makes another version of this sound with the next render.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erzeugt beim nächsten Rendern eine andere Version dieses Klangs."
           }
         }
       }
@@ -1141,12 +1401,32 @@
         }
       }
     },
+    "Making %d version(s)…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d Version(en) werden erzeugt …"
+          }
+        }
+      }
+    },
     "Missing": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Fehlt"
+          }
+        }
+      }
+    },
+    "Music": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Musik"
           }
         }
       }
@@ -1201,6 +1481,16 @@
         }
       }
     },
+    "New Sound": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuer Klang"
+          }
+        }
+      }
+    },
     "New Speaker": {
       "localizations": {
         "de": {
@@ -1247,6 +1537,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nächster Treffer (Pfeil rechts)"
+          }
+        }
+      }
+    },
+    "Next Version": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächste Version"
           }
         }
       }
@@ -1347,6 +1647,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nicht gehört: %@"
+          }
+        }
+      }
+    },
+    "Not made yet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nicht erzeugt"
           }
         }
       }
@@ -1611,6 +1921,16 @@
         }
       }
     },
+    "Place": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Platz"
+          }
+        }
+      }
+    },
     "Play": {
       "localizations": {
         "de": {
@@ -1677,6 +1997,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Satz in Schleife abspielen"
+          }
+        }
+      }
+    },
+    "Play Sound": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klang abspielen"
+          }
+        }
+      }
+    },
+    "Play Version %d": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %d abspielen"
           }
         }
       }
@@ -1841,6 +2181,16 @@
         }
       }
     },
+    "Remove Mark": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marke entfernen"
+          }
+        }
+      }
+    },
     "Render": {
       "localizations": {
         "de": {
@@ -1921,12 +2271,32 @@
         }
       }
     },
+    "SFX": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SFX"
+          }
+        }
+      }
+    },
     "Save": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Sichern"
+          }
+        }
+      }
+    },
+    "Save As…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichern unter …"
           }
         }
       }
@@ -2021,12 +2391,12 @@
         }
       }
     },
-    "Select a sentence or a pause in the track or in the script to change it. Drag the right edge of a pause in the track to make it longer or shorter.": {
+    "Select a sentence, a pause or a sound in the track or in the script to change it. Drag the right edge of a pause in the track to make it longer or shorter.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wähle in der Spur oder im Skript einen Satz oder eine Pause aus, um sie zu ändern. Ziehe in der Spur den rechten Rand einer Pause, um sie zu verlängern oder zu verkürzen."
+            "value": "Einen Satz, eine Pause oder einen Klang in der Spur oder im Skript auswählen, um ihn zu ändern. Den rechten Rand einer Pause in der Spur ziehen, um sie zu verlängern oder zu verkürzen."
           }
         }
       }
@@ -2191,6 +2561,46 @@
         }
       }
     },
+    "Sound": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klang"
+          }
+        }
+      }
+    },
+    "Sound Effect": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soundeffekt"
+          }
+        }
+      }
+    },
+    "Sounds without audio: %d. Check Setup in Settings, then render again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klänge ohne Audio: %d. Einrichtung in den Einstellungen prüfen, dann erneut rendern."
+          }
+        }
+      }
+    },
+    "Sound…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klang …"
+          }
+        }
+      }
+    },
     "Source": {
       "localizations": {
         "de": {
@@ -2241,12 +2651,32 @@
         }
       }
     },
+    "Speech Waits": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprache wartet"
+          }
+        }
+      }
+    },
     "Speed": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Tempo"
+          }
+        }
+      }
+    },
+    "Stable Audio 3 on this Mac. The first use downloads the model, about 5 GB.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable Audio 3 auf diesem Mac. Beim ersten Mal wird das Modell geladen, etwa 5 GB."
           }
         }
       }
@@ -2581,6 +3011,36 @@
         }
       }
     },
+    "Try Versions of %@ %d": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versionen von %@ %d ausprobieren"
+          }
+        }
+      }
+    },
+    "Try Versions…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versionen ausprobieren …"
+          }
+        }
+      }
+    },
+    "Try music or a sound effect from a description and put it into the script.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Musik oder einen Soundeffekt aus einer Beschreibung ausprobieren und ins Skript übernehmen."
+          }
+        }
+      }
+    },
     "Turn a document into a script": {
       "localizations": {
         "de": {
@@ -2621,12 +3081,32 @@
         }
       }
     },
+    "Under Speech": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unter der Sprache"
+          }
+        }
+      }
+    },
     "Use Usual Length": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Übliche Länge verwenden"
+          }
+        }
+      }
+    },
+    "Use Version %d": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %d verwenden"
           }
         }
       }
@@ -2641,12 +3121,72 @@
         }
       }
     },
+    "Usual": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Üblich"
+          }
+        }
+      }
+    },
+    "Usual Length": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übliche Länge"
+          }
+        }
+      }
+    },
     "Usual length after sentence %d.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Übliche Länge nach Satz %d."
+          }
+        }
+      }
+    },
+    "Version": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version"
+          }
+        }
+      }
+    },
+    "Version %d": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %d"
+          }
+        }
+      }
+    },
+    "Version n here is version n in the script: the same description and length make the same sound.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version n hier ist Version n im Skript: Gleiche Beschreibung und Länge ergeben denselben Klang."
+          }
+        }
+      }
+    },
+    "Versions": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versionen"
           }
         }
       }
@@ -2931,6 +3471,16 @@
         }
       }
     },
+    "e.g. heavy wooden door creaks open": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "z. B. heavy wooden door creaks open"
+          }
+        }
+      }
+    },
     "e.g. leise, besorgt": {
       "localizations": {
         "de": {
@@ -2957,6 +3507,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kapitelende"
+          }
+        }
+      }
+    },
+    "ends here": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "endet hier"
           }
         }
       }
@@ -3011,6 +3571,16 @@
         }
       }
     },
+    "s": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "s"
+          }
+        }
+      }
+    },
     "sad": {
       "localizations": {
         "de": {
@@ -3057,6 +3627,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kapitelanfang"
+          }
+        }
+      }
+    },
+    "under the next sentence": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "unter dem nächsten Satz"
           }
         }
       }

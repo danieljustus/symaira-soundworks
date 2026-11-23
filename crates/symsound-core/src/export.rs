@@ -110,6 +110,30 @@ struct Part {
     number: usize,
 }
 
+/// Channels of the chapter mixes: 1 for speech alone, 2 with sounds. All parts must agree.
+fn channels(parts: &[Part]) -> Result<u16> {
+    let mut found = None;
+    for part in parts {
+        let spec = hound::WavReader::open(&part.mix)
+            .map_err(|e| Error::Audio {
+                path: part.mix.clone(),
+                message: e.to_string(),
+            })?
+            .spec();
+        match found {
+            None => found = Some(spec.channels),
+            Some(c) if c != spec.channels => {
+                return Err(Error::Other(
+                    "some chapters are mixed with sounds and some are not; render all chapters again"
+                        .to_owned(),
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(found.unwrap_or(1))
+}
+
 fn ffmpeg_has(encoder: &str) -> bool {
     audio::run("ffmpeg", &["-hide_banner".as_ref(), "-encoders".as_ref()]).is_ok_and(|out| {
         String::from_utf8_lossy(&out)
@@ -272,19 +296,8 @@ fn encode(
         .to_vec();
     args.push(list.into());
     args.extend(["-i".into(), meta_path.into()]);
-    args.extend(
-        [
-            "-map_metadata",
-            "1",
-            "-map_chapters",
-            "1",
-            "-map",
-            "0:a",
-            "-ac",
-            "1",
-        ]
-        .map(OsString::from),
-    );
+    args.extend(["-map_metadata", "1", "-map_chapters", "1", "-map", "0:a"].map(OsString::from));
+    args.extend(["-ac".into(), channels(parts)?.to_string().into()]);
     args.extend(codec_args(options));
     args.push(partial.clone().into());
     let refs: Vec<&std::ffi::OsStr> = args.iter().map(OsString::as_os_str).collect();
@@ -300,15 +313,27 @@ fn encode_native(
     scratch: &Path,
 ) -> Result<()> {
     let joined = scratch.join("joined.wav");
-    let mut mix = audio::MixWriter::create(&joined)?;
+    let spec = hound::WavSpec {
+        channels: channels(parts)?,
+        sample_rate: SAMPLE_RATE,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let error = |path: &Path, e: hound::Error| Error::Audio {
+        path: path.to_owned(),
+        message: e.to_string(),
+    };
+    let mut writer = hound::WavWriter::create(&joined, spec).map_err(|e| error(&joined, e))?;
     for part in parts {
-        let (samples, _) = audio::read_wav(&part.mix)?;
         // The chapter mixes carry their own fades and pauses; copy them as they are.
-        for chunk in samples.chunks(1 << 16) {
-            mix.raw(chunk)?;
+        let mut reader = hound::WavReader::open(&part.mix).map_err(|e| error(&part.mix, e))?;
+        for sample in reader.samples::<i16>() {
+            writer
+                .write_sample(sample.map_err(|e| error(&part.mix, e))?)
+                .map_err(|e| error(&joined, e))?;
         }
     }
-    mix.finish(&scratch.join("joined.pk"))?;
+    writer.finalize().map_err(|e| error(&joined, e))?;
     if options.format == Format::Wav {
         return std::fs::copy(&joined, out)
             .map(|_| ())
@@ -361,7 +386,16 @@ pub fn export(
                 chapter.counts.missing
             )));
         }
-        let mix = ws.root().join(&chapter.dir).join("mix.wav");
+        if chapter.counts.sounds_missing > 0 {
+            return Err(Error::Other(format!(
+                "chapter {} \"{}\" has {} sound mark(s) without a clip. Render it first.",
+                chapter.index + 1,
+                chapter.title,
+                chapter.counts.sounds_missing
+            )));
+        }
+        let name = chapter.sound_mix.as_deref().unwrap_or("mix.wav");
+        let mix = ws.root().join(&chapter.dir).join(name);
         if !mix.is_file() {
             return Err(Error::Other(format!(
                 "{} is missing. Render the chapter first.",

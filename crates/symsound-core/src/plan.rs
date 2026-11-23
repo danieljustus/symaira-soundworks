@@ -10,7 +10,9 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::script::{Block, Emphasis, MarkKind, Meta, Paragraph, Script, Span, Warning};
+use crate::script::{
+    Block, Emphasis, MarkKind, Meta, Paragraph, Script, SoundLayer, SoundMark, Span, Warning,
+};
 use crate::split;
 use crate::voice::{Backend, CloneMode, EmphasisMode, Voice, VoiceBook};
 use crate::{Error, Result};
@@ -88,6 +90,80 @@ pub struct Segment {
     pub paragraph: usize,
 }
 
+/// Length of a sound effect in a script when the mark gives none, in seconds. Silence at its
+/// end is cut off when it is laid out.
+pub const SFX_SECONDS: f32 = 4.0;
+/// Length of the loop a bed is made of when the mark gives none, in seconds.
+pub const BED_SECONDS: f32 = 30.0;
+
+/// A sound mark of the script, ready to be made and laid out.
+#[derive(Clone, Debug, Serialize)]
+pub struct Cue {
+    /// Running number through the whole script, starting at 1.
+    pub index: usize,
+    pub layer: SoundLayer,
+    pub description: String,
+    /// Ends the bed of its layer; nothing to make.
+    pub stop: bool,
+    /// A sound effect under the next sentence instead of a wait for it.
+    pub under: bool,
+    /// Length of the clip, for a bed the length of its loop.
+    pub seconds: f32,
+    /// Level relative to the usual level of the layer.
+    pub gain_db: f32,
+    /// Version, 1 for the first.
+    pub take: u32,
+    pub seed: u64,
+    /// Name of the clip: `sounds/<key>.wav`. Empty for a stop.
+    pub key: String,
+    /// Length asked of the model: a bed gets a little more, crossfaded into its start.
+    pub make_seconds: f32,
+    pub span: Span,
+}
+
+impl Cue {
+    fn new(mark: &SoundMark, index: usize) -> Self {
+        let default = if mark.layer.is_bed() {
+            BED_SECONDS
+        } else {
+            SFX_SECONDS
+        };
+        let seconds = mark.seconds.unwrap_or(default);
+        let take = mark.take.unwrap_or(1);
+        let seed = crate::sound::default_seed(&mark.description).wrapping_add(u64::from(take - 1));
+        let make_seconds = if mark.layer.is_bed() {
+            seconds + crate::sound::loop_fade(seconds)
+        } else {
+            seconds
+        };
+        let key = if mark.stop {
+            String::new()
+        } else {
+            crate::sound::clip_key(&mark.description, make_seconds, seed)
+        };
+        Self {
+            index,
+            layer: mark.layer,
+            description: mark.description.trim().to_owned(),
+            stop: mark.stop,
+            under: mark.under,
+            seconds,
+            gain_db: mark.gain_db.unwrap_or(0.0),
+            take,
+            seed,
+            key,
+            make_seconds,
+            span: mark.span,
+        }
+    }
+
+    /// Whether the speech waits for this sound.
+    #[must_use]
+    pub const fn waits(&self) -> bool {
+        matches!(self.layer, SoundLayer::Sfx) && !self.under
+    }
+}
+
 // Segments outnumber pauses only slightly and both live in one list per
 // chapter; boxing the segment would add an allocation per sentence for nothing.
 #[allow(clippy::large_enum_variant)]
@@ -96,6 +172,7 @@ pub struct Segment {
 pub enum Item {
     Segment(Segment),
     Pause(Pause),
+    Sound(Cue),
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -109,7 +186,14 @@ impl Chapter {
     pub fn segments(&self) -> impl Iterator<Item = &Segment> {
         self.items.iter().filter_map(|item| match item {
             Item::Segment(segment) => Some(segment),
-            Item::Pause(_) => None,
+            _ => None,
+        })
+    }
+
+    pub fn cues(&self) -> impl Iterator<Item = &Cue> {
+        self.items.iter().filter_map(|item| match item {
+            Item::Sound(cue) => Some(cue),
+            _ => None,
         })
     }
 }
@@ -128,6 +212,16 @@ pub struct Plan {
 impl Plan {
     pub fn segments(&self) -> impl Iterator<Item = &Segment> {
         self.chapters.iter().flat_map(Chapter::segments)
+    }
+
+    pub fn cues(&self) -> impl Iterator<Item = &Cue> {
+        self.chapters.iter().flat_map(Chapter::cues)
+    }
+
+    /// A script with sound marks is mixed in stereo; one without stays as it always was.
+    #[must_use]
+    pub fn has_sounds(&self) -> bool {
+        self.cues().next().is_some()
     }
 }
 
@@ -439,6 +533,7 @@ struct Builder<'a, 'b> {
     /// Pause waiting to be placed before the next segment.
     pending: Option<Pause>,
     next_index: usize,
+    next_cue: usize,
     paragraph: usize,
     ignored_emphasis: BTreeMap<String, usize>,
     stress_requests: BTreeMap<String, usize>,
@@ -517,6 +612,29 @@ impl Builder<'_, '_> {
             chapter.items.push(Item::Pause(pause));
         }
         chapter.items.push(Item::Segment(segment));
+    }
+
+    /// Places a sound where the script has it: after the pause that was due, so a sound
+    /// effect comes between two paragraphs and a bed starts with the next sentence.
+    fn push_sound(&mut self, cue: Cue) {
+        let pending = self.pending.take();
+        let start = self.default_pause(PauseKind::Start, None);
+        let waits = cue.waits();
+        let chapter = self.chapter();
+        if chapter.items.is_empty() {
+            chapter.items.push(Item::Pause(start));
+            if let Some(pause) = pending.filter(|p| p.kind == PauseKind::Explicit) {
+                chapter.items.push(Item::Pause(pause));
+            }
+        } else if let Some(pause) = pending {
+            chapter.items.push(Item::Pause(pause));
+        }
+        chapter.items.push(Item::Sound(cue));
+        if waits {
+            // After the sound the text goes on as after a paragraph.
+            let pause = self.default_pause(PauseKind::Paragraph, None);
+            self.want(pause);
+        }
     }
 
     fn paragraph(&mut self, para: &Paragraph, kind: SegmentKind) -> Result<()> {
@@ -697,6 +815,7 @@ pub fn build<'a>(
         chapters: Vec::new(),
         pending: None,
         next_index: 1,
+        next_cue: 1,
         paragraph: 0,
         ignored_emphasis: BTreeMap::new(),
         stress_requests: BTreeMap::new(),
@@ -707,10 +826,17 @@ pub fn build<'a>(
         match block {
             Block::Heading { level, para } => {
                 if *level == 1 {
-                    let empty_first =
-                        builder.chapters.len() == 1 && builder.chapters[0].items.is_empty();
-                    if empty_first {
-                        builder.chapters.clear();
+                    // Sounds written before the heading of a chapter that has no text yet
+                    // belong to the chapter that starts here (music before `# Prolog`).
+                    let mut carried = Vec::new();
+                    if let Some(last) = builder
+                        .chapters
+                        .pop_if(|last| last.segments().next().is_none())
+                    {
+                        carried.extend(last.items.into_iter().filter_map(|item| match item {
+                            Item::Sound(cue) => Some(cue),
+                            _ => None,
+                        }));
                     }
                     let index = builder.chapters.len();
                     builder.chapters.push(Chapter {
@@ -719,6 +845,9 @@ pub fn build<'a>(
                         items: Vec::new(),
                     });
                     builder.pending = None;
+                    for cue in carried {
+                        builder.push_sound(cue);
+                    }
                 } else {
                     let pause = builder.default_pause(PauseKind::Chapter, None);
                     builder.want(pause);
@@ -737,6 +866,11 @@ pub fn build<'a>(
             Block::SceneBreak { .. } => {
                 let pause = builder.default_pause(PauseKind::Scene, None);
                 builder.want(pause);
+            }
+            Block::Sound(mark) => {
+                let cue = Cue::new(mark, builder.next_cue);
+                builder.next_cue += 1;
+                builder.push_sound(cue);
             }
         }
     }
@@ -842,6 +976,7 @@ mod tests {
             .map(|item| match item {
                 Item::Segment(s) => s.text.clone(),
                 Item::Pause(p) => format!("<{:?} {}>", p.kind, p.ms),
+                Item::Sound(c) => format!("<{} {}>", c.layer.word(), c.description),
             })
             .collect()
     }
@@ -883,7 +1018,7 @@ mod tests {
             .iter()
             .filter_map(|i| match i {
                 Item::Pause(p) => Some(p),
-                Item::Segment(_) => None,
+                _ => None,
             })
             .collect();
         // After "Erster Satz." a mark would be inserted right behind the full stop.
@@ -1010,5 +1145,54 @@ mod tests {
             apply_lexicon("Das PMS, das PMS-Team und PMSX.", &lexicon),
             "Das P M S, das P M S Team und PMSX."
         );
+    }
+
+    #[test]
+    fn sounds_take_their_place_between_paragraphs() {
+        let source = "[music: calm piano]\n\n# Prolog\n\nErster Satz.\n\n[sfx: door creaks]\n\nZweiter Satz.\n\n[sfx: knock {take 2} ~]\n\nDritter Satz.\n\n[music: stop]\n";
+        let built = plan(source, &Takes::new());
+        assert_eq!(built.chapters.len(), 1);
+        assert_eq!(
+            outline(&built.chapters[0]),
+            [
+                "<Start 300>",
+                "<music calm piano>",
+                "Prolog",
+                "<Heading 1000>",
+                "Erster Satz.",
+                "<Paragraph 500>",
+                "<sfx door creaks>",
+                "<Paragraph 500>",
+                "Zweiter Satz.",
+                "<Paragraph 500>",
+                "<sfx knock>",
+                "Dritter Satz.",
+                "<Paragraph 500>",
+                "<music >",
+                "<End 800>",
+            ]
+        );
+        let cues: Vec<&Cue> = built.cues().collect();
+        assert_eq!(
+            cues.iter().map(|c| c.index).collect::<Vec<_>>(),
+            [1, 2, 3, 4]
+        );
+        assert!(cues[0].make_seconds > BED_SECONDS);
+        assert!(cues[1].waits() && !cues[2].waits());
+        assert_eq!(cues[1].seconds, SFX_SECONDS);
+        assert!(cues[3].stop && cues[3].key.is_empty());
+        // Another take is another clip; the same mark is the same clip.
+        let again = plan(source, &Takes::new());
+        assert_eq!(again.cues().nth(1).unwrap().key, cues[1].key);
+        let first = plan(&source.replace(" {take 2}", ""), &Takes::new());
+        assert_ne!(first.cues().nth(2).unwrap().key, cues[2].key);
+        // Sound marks change no key of the speech.
+        let speech = plan(
+            "# Prolog\n\nErster Satz.\n\nZweiter Satz.\n\nDritter Satz.\n",
+            &Takes::new(),
+        );
+        let keys = |p: &Plan| p.segments().map(|s| s.key.clone()).collect::<Vec<_>>();
+        assert_eq!(keys(&speech), keys(&built));
+        assert!(built.has_sounds() && !speech.has_sounds());
     }
 }

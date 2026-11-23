@@ -137,7 +137,16 @@ private func timeline() throws -> Timeline {
     func event(_ line: String) throws -> RenderEvent {
         try JSONDecoder.symsound.decode(RenderEvent.self, from: Data(line.utf8))
     }
-    #expect(try event(#"{"chapters":2,"event":"start","segments":13,"to_synthesise":1}"#) == .start(segments: 13, toSynthesise: 1))
+    #expect(
+        try event(#"{"chapters":2,"event":"start","segments":13,"to_synthesise":1}"#)
+            == .start(segments: 13, toSynthesise: 1, soundsToMake: 0))
+    #expect(
+        try event(#"{"chapters":1,"event":"start","segments":6,"sounds_to_make":4,"to_synthesise":0}"#)
+            == .start(segments: 6, toSynthesise: 0, soundsToMake: 4))
+    #expect(
+        try event(#"{"description":"door","done":2,"event":"sound","index":2,"of":4,"seconds":4.0,"synth_ms":1000}"#)
+            == .sound(index: 2, done: 2, of: 4))
+    #expect(try event(#"{"event":"soundfailed","index":1,"message":"engine: gone"}"#) == .soundFailed(index: 1, message: "engine: gone"))
     #expect(
         try event(#"{"attempts":1,"done":1,"event":"clip","index":7,"of":1,"seconds":1.92,"status":"ok","synth_ms":5100,"text":"x"}"#)
             == .clip(index: 7, done: 1, of: 1, status: .ok))
@@ -162,4 +171,72 @@ private func timeline() throws -> Timeline {
     #expect(Clock.text(seconds: 65) == "1:05")
     #expect(Clock.text(seconds: 65.34, tenths: true) == "1:05.3")
     #expect(Clock.text(seconds: 3725) == "1:02:05")
+}
+
+// sounds-timeline.json: a chapter with music, an effect the speech waits for, ambience, an effect
+// under the next sentence and the end of the music, exactly as `symsound render` wrote it for a
+// script with `[music: …]`, `[sfx: …]`, `[ambience: …]`, `[sfx: … ~]` and `[music: stop]`.
+
+private func soundTimeline() throws -> Timeline {
+    try JSONDecoder.symsound.decode(Timeline.self, from: fixture("sounds-timeline.json"))
+}
+
+@Test func soundMarksDecodeWhatTheToolWrote() throws {
+    let timeline = try soundTimeline()
+    #expect(timeline.soundMix == "full.wav")
+    #expect(timeline.counts.sounds == 4)
+    #expect(timeline.counts.soundsMissing == nil)
+    let sounds = timeline.sounds.map(\.sound)
+    #expect(sounds.map(\.layer) == [.music, .sfx, .ambience, .sfx, .music])
+    #expect(sounds.map(\.stop) == [false, false, false, false, true])
+    #expect(sounds[3].under)
+    #expect(sounds[0].description.hasPrefix("calm medieval lute"))
+
+    // A bed is heard until the mark that ends it; the ambience runs to the end of the chapter.
+    #expect(sounds[0].start + sounds[0].heard(sampleRate: 48000) == sounds[4].start)
+    #expect(sounds[2].start + sounds[2].heard(sampleRate: 48000) == timeline.samples)
+    // An effect under speech takes no time of the speech, but is heard.
+    #expect(sounds[3].samples == 0)
+    #expect(sounds[3].heard(sampleRate: 48000) > 48000)
+    #expect(sounds[4].heard(sampleRate: 48000) == 0)
+
+    // Sentences, pauses and effects the speech waits for lie end to end and fill the speech mix.
+    var position = 0
+    for item in timeline.items {
+        #expect(item.start == position)
+        if case .sound(let sound) = item, sound.layer.isBed || sound.under { continue }
+        position += item.samples
+    }
+    #expect(position == timeline.samples)
+}
+
+@Test func soundLaneFindsMarksAndTheTrackDoesNot() throws {
+    let timeline = try soundTimeline()
+    let sounds = timeline.sounds
+    let effect = sounds[1]
+    // A click in the track lands on a sentence or a pause, never on a mark sharing its start.
+    for sample in [0, effect.sound.start, sounds[2].sound.start, timeline.samples] {
+        let index = try #require(timeline.item(at: sample))
+        if case .sound = timeline.items[index] { Issue.record("track found a sound mark at \(sample)") }
+    }
+    // In the lane, each row finds its own mark.
+    let middleOfEffect = effect.sound.start + effect.sound.samples / 2
+    #expect(timeline.sound(at: middleOfEffect, layer: .sfx, reach: 100) == effect.index)
+    #expect(timeline.sound(at: middleOfEffect, layer: .music, reach: 100) == sounds[0].index)
+    #expect(timeline.sound(at: middleOfEffect, layer: .ambience, reach: 100) == nil)
+    // Where the music is still heard, the bed is meant; just after it ends, the mark that ends it.
+    #expect(timeline.sound(at: sounds[4].sound.start - 50, layer: .music, reach: 100) == sounds[0].index)
+    #expect(timeline.sound(at: sounds[4].sound.start + 50, layer: .music, reach: 100) == sounds[4].index)
+    #expect(Finder.review.matches(.sound(effect.sound)) == false)
+    #expect(Finder.everything.matches(.sound(effect.sound)))
+}
+
+@Test func soundChangesBecomeArguments() {
+    #expect(SoundChange(description: "rain", take: 3).arguments == ["--description", "rain", "--take", "3"])
+    #expect(SoundChange(seconds: 4, gainDb: -6).arguments == ["--seconds", "4s", "--level", "-6dB"])
+    #expect(SoundChange(seconds: 2.5, gainDb: 6).arguments == ["--seconds", "2.5s", "--level", "+6dB"])
+    #expect(SoundChange(seconds: 0, gainDb: 0, take: 1).arguments == ["--seconds", "default", "--level", "default", "--take", "default"])
+    #expect(SoundChange(under: true).arguments == ["--under"])
+    #expect(SoundChange(under: false).arguments == ["--wait"])
+    #expect(SoundChange(description: "x", remove: true).arguments == ["--remove"])
 }

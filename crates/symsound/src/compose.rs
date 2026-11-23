@@ -10,13 +10,26 @@ use symsound_core::Error;
 use symsound_core::config::Config;
 use symsound_core::engine::ComposeRequest;
 use symsound_core::sound::{self, Kind, Level};
+use symsound_core::soundlist::{self, ListEvent};
+use symsound_core::synth::Studio;
 
 use crate::{CliResult, absolute, other, print_json};
 
 #[derive(Args)]
 pub struct SoundArgs {
     /// What it should sound like, in English, e.g. "heavy wooden door creaks open slowly"
-    description: String,
+    #[arg(required_unless_present = "list")]
+    description: Option<String>,
+    /// Make every sound of a list file (`- name: description {settings}` per line) into a
+    /// folder, with manifest.json; only new or changed entries are made again
+    #[arg(long, conflicts_with_all = ["description", "output", "seconds", "takes", "seed", "looped"])]
+    list: Option<PathBuf>,
+    /// Folder for --list (default: the `out:` of the list, else a folder named after it)
+    #[arg(long, requires = "list")]
+    out: Option<PathBuf>,
+    /// With --list: remove files the list no longer has and clips nothing uses
+    #[arg(long, requires = "list")]
+    prune: bool,
     /// Output file: .wav, .m4a or .mp3 (default: from the description, as .wav)
     #[arg(short, long)]
     output: Option<PathBuf>,
@@ -90,8 +103,113 @@ fn take_path(out: &Path, take: u32, takes: u32) -> PathBuf {
     out.with_file_name(format!("{stem}-{take}.{ext}"))
 }
 
+/// `--list`: every sound of a list file into a folder.
+fn run_list(kind: Kind, list_path: &Path, args: &SoundArgs, json: bool) -> CliResult<()> {
+    let source = std::fs::read_to_string(list_path).map_err(|e| Error::io(list_path, e))?;
+    let list = soundlist::parse(&source, kind)?;
+    if !json {
+        for warning in &list.warnings {
+            eprintln!("warning: line {}: {}", warning.line, warning.message);
+        }
+    }
+    if list.entries.is_empty() {
+        return Err(other(
+            "the list has no entries (`- name: description` per line)",
+        ));
+    }
+    let base = list_path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let out = args.out.clone().unwrap_or_else(|| {
+        list.out.as_ref().map_or_else(
+            || {
+                let name = list_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("sounds");
+                let stem = name
+                    .strip_suffix(".sounds.md")
+                    .or_else(|| name.strip_suffix(".md"))
+                    .unwrap_or(name);
+                base.join(stem)
+            },
+            |out| base.join(out),
+        )
+    });
+    let config = Config::load()?;
+    let ws = symsound_core::render::Workspace::for_script(list_path);
+    let mut studio = Studio::new(config, Some(ws.engine_log()));
+    let outcome = soundlist::render(
+        list_path,
+        &list,
+        &out,
+        args.prune,
+        &mut studio,
+        &mut |event| {
+            if json {
+                print_json(&serde_json::to_value(event).unwrap_or_default());
+                return;
+            }
+            match event {
+                ListEvent::Start { files, to_make } => {
+                    out!("{files} file(s), {to_make} sound(s) to make");
+                }
+                ListEvent::Made {
+                    file,
+                    done,
+                    of,
+                    synth_ms,
+                } => out!("[{done}/{of}] {file} in {:.1} s", *synth_ms as f64 / 1000.0),
+                ListEvent::Failed { file, message } => eprintln!("{file} failed: {message}"),
+            }
+        },
+    )?;
+    if json {
+        print_json(&json!({"result": "list", "license": sound::LICENSE, "list": outcome}));
+    } else {
+        out!(
+            "{} file(s) in {} (manifest: {})",
+            outcome.files.len(),
+            outcome.out.display(),
+            outcome.manifest.display()
+        );
+        let verb = if args.prune {
+            "removed"
+        } else {
+            "no longer in the list"
+        };
+        for path in &outcome.stale {
+            out!("{verb}: {}", path.display());
+        }
+        if !outcome.unused_clips.is_empty() {
+            if args.prune {
+                out!(
+                    "removed {} clip(s) of earlier versions",
+                    outcome.unused_clips.len()
+                );
+            } else {
+                out!(
+                    "{} clip(s) of earlier versions are kept; --prune removes them",
+                    outcome.unused_clips.len()
+                );
+            }
+        }
+    }
+    if outcome.failed > 0 {
+        return Err(other(format!(
+            "{} sound(s) could not be made",
+            outcome.failed
+        )));
+    }
+    Ok(())
+}
+
 pub fn run(kind: Kind, args: &SoundArgs, json: bool) -> CliResult<()> {
-    let description = args.description.trim();
+    if let Some(list) = &args.list {
+        return run_list(kind, list, args, json);
+    }
+    let description = args.description.as_deref().unwrap_or_default().trim();
     if description.is_empty() {
         return Err(other("the description is empty"));
     }

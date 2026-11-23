@@ -10,6 +10,9 @@ public struct Counts: Decodable, Sendable, Equatable {
     public var review: Int
     public var bad: Int
     public var missing: Int
+    /// Sound marks that need a clip, and how many of them have none yet; absent when 0.
+    public var sounds: Int?
+    public var soundsMissing: Int?
 }
 
 public struct ChapterInfo: Decodable, Sendable, Equatable, Identifiable {
@@ -138,9 +141,49 @@ public struct PauseItem: Decodable, Sendable, Equatable {
     public var isExplicit: Bool { kind == "explicit" }
 }
 
+/// Which bed or kind of sound a mark is: `[music: …]`, `[ambience: …]` or `[sfx: …]`.
+public enum SoundLayer: String, Decodable, Sendable, CaseIterable {
+    case music, ambience, sfx
+
+    /// Music and ambience run under the speech until the next mark of their layer.
+    public var isBed: Bool { self != .sfx }
+}
+
+/// A sound mark of the script with its place in the mix.
+public struct SoundItem: Decodable, Sendable, Equatable {
+    /// Where the mark sits in the speech mix, in samples. An effect the speech waits for takes
+    /// `samples` there; a bed and an effect under speech take none of it.
+    public var start: Int
+    public var samples: Int
+    public var status: Status
+    /// Running number through the whole script, starting at 1, as `symsound check` counts.
+    public var index: Int
+    public var layer: SoundLayer
+    public var description: String
+    /// Ends the bed of its layer.
+    public var stop: Bool
+    /// An effect under the next sentence instead of a wait for it.
+    public var under: Bool
+    /// Length of the clip, for a bed the length of its loop.
+    public var seconds: Double
+    /// Level against the usual level of the layer, in dB.
+    public var gainDb: Double
+    /// Version, 1 for the first.
+    public var take: Int
+    /// How long the sound is heard in the full mix, in samples from `start` (absent before 0.3).
+    public var audible: Int?
+
+    /// Samples the sound is heard for: what `symsound` measured, else the length of the clip.
+    public func heard(sampleRate: Int) -> Int {
+        if let audible, audible > 0 { return audible }
+        return stop ? 0 : max(samples, Int(seconds * Double(sampleRate)))
+    }
+}
+
 public enum TimelineItem: Decodable, Sendable, Equatable {
     case segment(SegmentItem)
     case pause(PauseItem)
+    case sound(SoundItem)
 
     private enum Keys: String, CodingKey { case type }
 
@@ -149,6 +192,7 @@ public enum TimelineItem: Decodable, Sendable, Equatable {
         switch type {
         case "segment": self = .segment(try SegmentItem(from: decoder))
         case "pause": self = .pause(try PauseItem(from: decoder))
+        case "sound": self = .sound(try SoundItem(from: decoder))
         default:
             throw DecodingError.dataCorrupted(
                 .init(codingPath: decoder.codingPath, debugDescription: "unknown timeline item \(type)"))
@@ -159,6 +203,7 @@ public enum TimelineItem: Decodable, Sendable, Equatable {
         switch self {
         case .segment(let segment): segment.start
         case .pause(let pause): pause.start
+        case .sound(let sound): sound.start
         }
     }
 
@@ -166,6 +211,7 @@ public enum TimelineItem: Decodable, Sendable, Equatable {
         switch self {
         case .segment(let segment): segment.samples
         case .pause(let pause): pause.samples
+        case .sound(let sound): sound.samples
         }
     }
 }
@@ -181,6 +227,9 @@ public struct Timeline: Decodable, Sendable, Equatable {
     public var mix: String
     public var peaks: String
     public var peakBucket: Int
+    /// The stereo mix with music and effects, when the chapter has sound marks; `mix` is the
+    /// speech alone, which the waveform shows.
+    public var soundMix: String?
     public var counts: Counts
     public var items: [TimelineItem]
 }
@@ -233,16 +282,19 @@ public struct DoctorReport: Decodable, Sendable, Equatable {
 
 /// One line of `symsound --json render`.
 public enum RenderEvent: Decodable, Sendable, Equatable {
-    case start(segments: Int, toSynthesise: Int)
+    case start(segments: Int, toSynthesise: Int, soundsToMake: Int)
     case clip(index: Int, done: Int, of: Int, status: Status)
     case failed(index: Int, message: String)
+    /// A clip of music or an effect was made; they are made after the speech.
+    case sound(index: Int, done: Int, of: Int)
+    case soundFailed(index: Int, message: String)
     case chapter(index: Int)
     case finished(RenderInfo)
     case exported
     case error(String)
 
     private enum Keys: String, CodingKey {
-        case event, result, segments, toSynthesise, index, done, of, status, message, render, error
+        case event, result, segments, toSynthesise, soundsToMake, index, done, of, status, message, render, error
     }
 
     public init(from decoder: Decoder) throws {
@@ -252,7 +304,8 @@ public enum RenderEvent: Decodable, Sendable, Equatable {
             case "start":
                 self = .start(
                     segments: try values.decode(Int.self, forKey: .segments),
-                    toSynthesise: try values.decode(Int.self, forKey: .toSynthesise))
+                    toSynthesise: try values.decode(Int.self, forKey: .toSynthesise),
+                    soundsToMake: try values.decodeIfPresent(Int.self, forKey: .soundsToMake) ?? 0)
             case "clip":
                 self = .clip(
                     index: try values.decode(Int.self, forKey: .index),
@@ -265,6 +318,15 @@ public enum RenderEvent: Decodable, Sendable, Equatable {
                     message: try values.decode(String.self, forKey: .message))
             case "chapter":
                 self = .chapter(index: try values.decode(Int.self, forKey: .index))
+            case "sound":
+                self = .sound(
+                    index: try values.decode(Int.self, forKey: .index),
+                    done: try values.decode(Int.self, forKey: .done),
+                    of: try values.decode(Int.self, forKey: .of))
+            case "soundfailed":
+                self = .soundFailed(
+                    index: try values.decode(Int.self, forKey: .index),
+                    message: try values.decode(String.self, forKey: .message))
             default:
                 throw DecodingError.dataCorruptedError(
                     forKey: .event, in: values, debugDescription: "unknown event \(event)")
@@ -280,6 +342,16 @@ public enum RenderEvent: Decodable, Sendable, Equatable {
             self = .exported
         }
     }
+}
+
+/// One take of `symsound sfx` or `symsound music`.
+public struct ComposedTake: Decodable, Sendable, Equatable, Identifiable {
+    public var path: String
+    public var take: Int
+    public var seconds: Double
+
+    public var id: Int { take }
+    public var url: URL { URL(fileURLWithPath: path) }
 }
 
 extension JSONDecoder {

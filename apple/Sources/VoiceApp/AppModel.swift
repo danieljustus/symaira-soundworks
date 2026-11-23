@@ -38,6 +38,17 @@ struct Notice: Equatable {
 struct RenderProgress: Equatable {
     var done = 0
     var of = 0
+    /// Music and effects are made after the speech.
+    var sounds = false
+}
+
+/// What the window for trying a sound was opened for: a mark of the script, or a new sound.
+struct SoundLabRequest: Identifiable, Equatable {
+    /// The mark whose sound is tried; `nil` for a new mark or a file of its own.
+    var mark: SoundItem?
+    /// The sentence a new mark goes before; `nil` puts it at the end of the script.
+    var before: Int?
+    let id = UUID()
 }
 
 /// Where the track should scroll to: its left edge in seconds. The serial makes two requests for
@@ -86,6 +97,8 @@ public final class AppModel {
     private(set) var scrollRequest: ScrollRequest?
     var showsExport = false
     var exportOptions = ExportOptions()
+    /// The window for trying a sound, while it is open.
+    var soundLab: SoundLabRequest?
     /// An edit is on its way to the script.
     private(set) var isApplying = false
     private(set) var progress: RenderProgress?
@@ -370,12 +383,15 @@ public final class AppModel {
         select(next)
     }
 
-    /// The time an item takes in the mix.
+    /// The time an item takes in the mix; for a sound mark, the time it is heard.
     func span(of index: Int) -> TimeRange? {
         guard let chapter, chapter.timeline.items.indices.contains(index) else { return nil }
         let item = chapter.timeline.items[index]
         let rate = Double(chapter.timeline.sampleRate)
-        return TimeRange(Double(item.start) / rate, Double(item.start + item.samples) / rate)
+        var samples = item.samples
+        if case .sound(let sound) = item { samples = sound.heard(sampleRate: chapter.timeline.sampleRate) }
+        let end = min(Double(item.start + samples) / rate, chapter.timeline.seconds)
+        return TimeRange(Double(item.start) / rate, max(end, Double(item.start) / rate))
     }
 
     // MARK: Range and transport
@@ -497,8 +513,8 @@ public final class AppModel {
     func play(item index: Int) {
         guard let chapter, chapter.timeline.items.indices.contains(index) else { return }
         let item = chapter.timeline.items[index]
-        let rate = Double(chapter.timeline.sampleRate)
-        var (from, to) = (Double(item.start) / rate, Double(item.start + item.samples) / rate)
+        guard let span = span(of: index) else { return }
+        var (from, to) = (span.start, span.end)
         if case .pause = item {
             from = max(0, from - 1.5)
             to = min(chapter.timeline.seconds, to + 1.5)
@@ -532,6 +548,40 @@ public final class AppModel {
 
     func setText(segment: Int, text: String) {
         edit { client, script in try await client.setText(script: script, segment: segment, text: text) }
+    }
+
+    /// Changes a sound mark, by its number as `symsound check` counts.
+    func changeSound(_ number: Int, _ change: SoundChange) {
+        edit { client, script in try await client.editSound(script: script, sound: number, change: change) }
+    }
+
+    /// Puts a new sound mark into the script.
+    func addSound(layer: SoundLayer, description: String, before segment: Int?, seconds: Double?, take: Int?) {
+        edit(wholeScript: true) { client, script in
+            try await client.addSound(
+                script: script, layer: layer, description: description, before: segment, seconds: seconds, take: take)
+        }
+    }
+
+    /// Opens the window for trying a sound: for the selected mark, or for a new one before the
+    /// selected sentence.
+    func openSoundLab() {
+        switch selectedItem {
+        case .sound(let sound): soundLab = SoundLabRequest(mark: sound)
+        case .segment(let segment): soundLab = SoundLabRequest(before: segment.index)
+        default: soundLab = SoundLabRequest()
+        }
+    }
+
+    /// Makes takes of a sound into a folder of their own and returns them.
+    func compose(layer: SoundLayer, description: String, seconds: Double, takes: Int) async throws -> [ComposedTake] {
+        guard let client else { throw SymsoundError.failed(L("The symsound command line tool was not found. Set its path in Settings.")) }
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("symaira-soundworks-lab-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return try await client.compose(
+            music: layer == .music, looped: layer.isBed, description: description, seconds: seconds, takes: takes,
+            into: folder)
     }
 
     func retake(segment: Int) {
@@ -615,9 +665,11 @@ public final class AppModel {
             do {
                 for try await event in client.render(script: script, chapter: chapter) {
                     switch event {
-                    case .start(_, let toSynthesise): progress = RenderProgress(done: 0, of: toSynthesise)
+                    case .start(_, let toSynthesise, let sounds):
+                        progress = RenderProgress(done: 0, of: toSynthesise, sounds: toSynthesise == 0 && sounds > 0)
                     case .clip(_, let done, let of, _): progress = RenderProgress(done: done, of: of)
-                    case .failed: failures += 1
+                    case .sound(_, let done, let of): progress = RenderProgress(done: done, of: of, sounds: true)
+                    case .failed, .soundFailed: failures += 1
                     case .finished(let info): show(info)
                     case .chapter, .exported, .error: break
                     }
@@ -640,6 +692,9 @@ public final class AppModel {
     }
 
     private static func summary(_ counts: Counts, failures: Int) -> Notice {
+        if let sounds = counts.soundsMissing, sounds > 0, counts.missing == 0 {
+            return Notice(message: L("Sounds without audio: %d. Check Setup in Settings, then render again.", sounds), tone: .warning)
+        }
         if counts.missing > 0 || failures > 0 {
             return Notice(
                 message: L("Sentences without audio: %d. Check Setup in Settings, then render again.", counts.missing),

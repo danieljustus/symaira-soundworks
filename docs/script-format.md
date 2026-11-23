@@ -97,14 +97,46 @@ silence in the mix, not something the model is asked for. Changing one costs no 
 A heading starts a chapter: spoken (unless `speak_headings: false`), a chapter mark in M4A and
 M4B, a file of its own with `--split`. `***` is a scene break with a longer pause.
 
+### Music, ambience and sound effects
+
+```markdown
+[music: calm piano and warm strings, slow, unobtrusive]
+
+Am Montagmorgen stand das Projekt bereits auf der Kippe.
+
+[sfx: heavy wooden door creaks open {4s}]
+[ambience: rain on a window, distant thunder {-6dB}]
+[sfx: knock on a door ~ {take 2}]
+
+[music: stop]
+```
+
+On a line of its own, a word and a colon in brackets, then a description in English (the model's
+text encoder reads English).
+
+| Mark | Meaning |
+| --- | --- |
+| `[music: …]` | a bed from here to the next `[music: …]`, `[music: stop]` or the end of the chapter |
+| `[ambience: …]` | a second bed (rain, a hall, a crowd); music and ambience can run together |
+| `[sfx: …]` | a sound at this place; the speech waits for it |
+| `[sfx: … ~]` | the same sound under the next sentence instead |
+| `[music: stop]`, `[ambience: stop]` | ends the bed with a fade |
+
+Settings in braces after the description, separated by commas: a length (`{4s}`; 4 s for an
+effect and 30 s for a bed unless set, the bed loops to its end), a level against the usual one
+(`{-6dB}`, between -60 and +20) and a version (`{take 2}`; the same description, length and
+version always give the same sound). Beds are turned down while someone speaks. A chapter with
+marks is mixed in stereo; one without stays mono.
+
 ### Audio tags
 
 ```markdown
 [lacht] Das war knapp.
 ```
 
-Text in brackets that is not a length is handed to voices that understand tags (ElevenLabs v3)
-and left out for all others, with a warning.
+Text in brackets that is not a length and does not start with `music:`, `ambience:` or `sfx:` is
+handed to voices that understand tags (ElevenLabs v3) and left out for all others, with a
+warning.
 
 ## Why this format
 

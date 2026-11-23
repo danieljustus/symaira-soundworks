@@ -82,6 +82,8 @@ Am Montagmorgen stand das Projekt bereits auf der Kippe.
 | `[700ms]`, `[1.5s]` | pause |
 | `# Heading` | chapter, spoken and marked in the file |
 | `***` | scene break |
+| `[music: …]`, `[ambience: …]` | a bed under the speech until the next mark of its kind or `[music: stop]` |
+| `[sfx: …]` | a sound effect the speech waits for; `[sfx: … ~]` lays it under the next sentence |
 
 ## Commands
 
@@ -90,20 +92,21 @@ Am Montagmorgen stand das Projekt bereits auf der Kippe.
 | `speak` | speaks a text right away |
 | `sfx` | makes a sound effect from a description (`--seconds`, `--takes`, `--seed`, `--loop`); wav, m4a or mp3, set to -16 LUFS with peaks below -1 dBFS |
 | `music` | the same for music, 30 s unless `--seconds` says otherwise; `--loop` closes it into a seamless loop |
+| `sfx --list`, `music --list` | makes every sound of a list file into a folder with `manifest.json`; only new or changed entries are made again, `--prune` removes what the list no longer has |
 | `new` | starts a script, empty or with text from a file or standard input (`--from`) |
 | `import` | turns txt, md, html, docx, rtf, odt, epub or pdf into a script |
 | `prepare` | lets a language model write out numbers and abbreviations (`--expand`) or add directions, stress and pauses (`--direct`); the result is checked against the original |
 | `check` | shows what a script will become and what an earlier render left to review |
 | `render` | synthesises what is missing, listens to every new clip, exports |
 | `layout` | lays out what is rendered, without synthesising |
-| `edit` | changes one pause, stress, direction, sentence or speaker in the script; `edit cast` gives a speaker a library voice |
+| `edit` | changes one pause, stress, direction, sentence or speaker in the script; `edit cast` gives a speaker a library voice; `edit sound` and `edit add-sound` change or add a sound mark |
 | `cast` | lists the speakers of a script and the voice of each, even before every speaker has one |
 | `write` | replaces the whole text of a script, refusing text that is not a script (the app's text view saves through it) |
 | `retake` | records one sentence again |
 | `export` | writes m4a, m4b, mp3 or wav, as one file with chapters or one file per chapter; `--acx` for Audible |
 | `voice` | manages the voice library |
 | `align` | asks the forced aligner where each word of a sentence is spoken (see Limits) |
-| `clean` | lists clips the script no longer uses; `--yes` removes them |
+| `clean` | lists clips and sound clips the script no longer uses; `--yes` removes them |
 | `doctor` | checks the setup |
 
 Every command prints JSON with `--json`. The app uses exactly these commands.
@@ -123,6 +126,11 @@ selection. Transport: play and pause, stop (back to where playback started), loo
 selection, playback speed for listening, and a level meter. Below the track the script as a
 list and an inspector for the selected range, sentence or pause: stress a word, drag the right
 edge of a pause to change its length, set a direction or a speaker, record a sentence again.
+Under the words, a sound lane shows music and ambience as bars for as long as they are heard
+and each effect as a marker; select one to change its description, length, level, place or
+version, or remove it. **Sound…** opens a window that makes up to four versions of a
+description side by side, plays them, and puts the chosen one into the script (version n there is
+version n in the script) or saves it as a file.
 Find steps through set pauses, stressed words or sentences that the listener heard
 differently. Every change is one `symsound edit` on the script and can be undone. Export writes
 M4B, M4A, MP3 or WAV, all chapters or one, in one file or one per chapter, optionally to a
@@ -169,7 +177,48 @@ end into the start.
 The model is Stable Audio 3 Medium (int8, through speech-swift), under the Stability AI Community
 License: free, also commercially, below USD 1 million of yearly revenue; what it makes belongs to
 you. Why this model, and what was compared: [docs/proposals/0001](docs/proposals/0001-music-and-sound-effects.md).
-Sound marks in scripts (`[music: …]`, `[sfx: …]`) and the app follow in later stages.
+
+**Lists.** All sounds of a game or a series in one file, one entry per line:
+
+```markdown
+---
+lufs: -16
+---
+# Burgdonner
+
+- cannon: medieval cannon fires, heavy boom, close {3s}
+- wall-hit: stone wall hit by a cannonball, crumbling masonry {3s, takes 2}
+- siege-theme.m4a: epic medieval orchestral battle music, war drums, instrumental {music, 20s, loop}
+```
+
+`symsound sfx --list burgdonner.sounds.md` writes `burgdonner/cannon.wav`, `wall-hit-1.wav`,
+`wall-hit-2.wav`, `siege-theme.m4a` and `manifest.json` (description, seed, length, loudness and
+key of every file). The clips of the model stay in `burgdonner.sounds.symsound/sounds/`, named by
+a hash, so a second run makes nothing and a changed line makes one sound. Measured: the four
+files above in 12.5 s, the second run in 0.02 s.
+
+**In a script.** Sound marks on a line of their own:
+
+```markdown
+[music: calm medieval lute and soft strings, slow, unobtrusive, instrumental {20s}]
+
+Am Morgen lag Nebel über der Burg.
+
+[sfx: heavy wooden castle door creaks open slowly {4s}]
+[ambience: light rain on stone, distant thunder {15s}]
+[sfx: distant cannon fires, deep boom {3s, take 2} ~]
+
+„Sie kommen“, sagte er leise.
+
+[music: stop]
+```
+
+`render` makes the speech first, then the sounds, and mixes each chapter in stereo: music 8 dB
+and ambience 12 dB below the speech, effects 3 dB below, beds turned down by another 10 dB while
+someone speaks, each bed looped to where it ends. `{-6dB}` moves a mark against that usual
+level, `{take 2}` takes another version. A script without marks renders and exports exactly as
+before, in mono. `check` lists the marks, `edit sound --sound 3 --take 2` changes one, and the
+app shows them in a lane of their own under the track.
 
 ## How it is built
 

@@ -81,6 +81,17 @@ struct ScriptList: View {
                     }
                 }
             }
+        case .sound(let sound):
+            SoundRow(sound: sound, selected: selected) { model.select(index) }
+                .contextMenu {
+                    if !sound.stop {
+                        Button(L("Play Sound")) { model.play(item: index) }
+                            .disabled(sound.status == .missing)
+                        Button(L("Try Versions…")) { model.soundLab = SoundLabRequest(mark: sound) }
+                        Divider()
+                    }
+                    Button(L("Remove Mark")) { model.changeSound(sound.index, SoundChange(remove: true)) }
+                }
         }
     }
 
@@ -221,5 +232,46 @@ private struct PauseRow: View {
         case "end": L("end of the chapter")
         default: pause.kind
         }
+    }
+}
+
+/// A sound mark between the sentences: what it is, its description and its state.
+private struct SoundRow: View {
+    let sound: SoundItem
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: SymairaSpacing.small) {
+                SymairaIconView(.audio, size: 12)
+                    .frame(width: 30, alignment: .trailing)
+                Text(SoundText.layer(sound.layer))
+                    .symairaText(.bodyEmphasized)
+                    .foregroundStyle(SymairaTokens.ink)
+                Text(sound.stop ? L("ends here") : sound.description)
+                    .symairaText(.caption)
+                    .foregroundStyle(SymairaTokens.ink2)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if sound.under, !sound.stop {
+                    Text(L("under the next sentence"))
+                        .symairaText(.caption)
+                        .foregroundStyle(SymairaTokens.ink3)
+                }
+                if sound.status == .missing, !sound.stop {
+                    SymairaBadge(L("Not made yet"), tone: .neutral, icon: .pending)
+                }
+                Spacer(minLength: SymairaSpacing.small)
+            }
+            .padding(.vertical, 3)
+            .modifier(RowChrome(selected: selected))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            sound.stop
+                ? L("%@ ends here.", SoundText.layer(sound.layer))
+                : L("%@: %@", SoundText.layer(sound.layer), sound.description))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

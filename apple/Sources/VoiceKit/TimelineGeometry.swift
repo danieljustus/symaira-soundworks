@@ -14,7 +14,8 @@ public enum Finder: String, Sendable, CaseIterable {
         case (.pauses, .segment): false
         case (.emphasis, .segment(let segment)): segment.tokens.contains { $0.emphasis != .none }
         case (.review, .segment(let segment)): segment.status != .ok
-        case (.emphasis, .pause), (.review, .pause): false
+        case (.review, .sound(let sound)): sound.status == .missing
+        case (.emphasis, .pause), (.review, .pause), (.pauses, .sound), (.emphasis, .sound): false
         }
     }
 }
@@ -27,7 +28,8 @@ public struct WordFrame: Sendable, Equatable {
 }
 
 extension Timeline {
-    /// Index of the item that covers a sample, or the last one before it.
+    /// Index of the sentence or pause that covers a sample, or the last one before it. Sound
+    /// marks lie in the lane under the track and are found with `sound(at:reach:)`.
     public func item(at sample: Int) -> Int? {
         guard !items.isEmpty else { return nil }
         var (low, high) = (0, items.count - 1)
@@ -35,7 +37,30 @@ extension Timeline {
             let middle = (low + high + 1) / 2
             if items[middle].start <= sample { low = middle } else { high = middle - 1 }
         }
+        // A mark shares its start with what follows it, so only a mark at the very end is found.
+        while low > 0, case .sound = items[low] { low -= 1 }
+        if case .sound = items[low] { return nil }
         return low
+    }
+
+    /// The sound marks of the chapter with their index in `items`.
+    public var sounds: [(index: Int, sound: SoundItem)] {
+        items.enumerated().compactMap { index, item in
+            if case .sound(let sound) = item { (index, sound) } else { nil }
+        }
+    }
+
+    /// The mark of a layer at a sample of the sound lane: the one heard there, else one that
+    /// starts within `reach` samples (a stop, or an effect too short to hit).
+    public func sound(at sample: Int, layer: SoundLayer, reach: Int) -> Int? {
+        let marks = sounds.filter { $0.sound.layer == layer }
+        if let heard = marks.last(where: {
+            !$0.sound.stop && $0.sound.start <= sample && sample < $0.sound.start + $0.sound.heard(sampleRate: sampleRate)
+        }) {
+            return heard.index
+        }
+        return marks.filter { abs($0.sound.start - sample) <= reach }
+            .min { abs($0.sound.start - sample) < abs($1.sound.start - sample) }?.index
     }
 
     /// The next item after `current` (or before it) that the finder matches. Stops at the ends.

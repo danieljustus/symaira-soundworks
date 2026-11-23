@@ -26,6 +26,8 @@ pub mod provider;
 pub mod render;
 pub mod script;
 pub mod sound;
+pub mod soundlist;
+pub mod soundmix;
 pub mod split;
 pub mod synth;
 pub mod verify;

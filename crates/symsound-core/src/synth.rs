@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crate::config::Config;
-use crate::engine::EngineClient;
+use crate::engine::{ComposeRequest, EngineClient};
 use crate::voice::{Backend, Voice};
 use crate::{Error, Result};
 
@@ -45,6 +45,15 @@ pub trait Synth {
     fn second_opinion(&mut self, _wav: &Path, _language: &str) -> Result<Option<String>> {
         Ok(None)
     }
+
+    /// Makes music or a sound effect from a description, or `None` when this backend cannot.
+    /// Returns the time it took in ms.
+    ///
+    /// # Errors
+    /// Returns an error when composing is available but failed.
+    fn compose(&mut self, _request: &ComposeRequest<'_>) -> Result<Option<u64>> {
+        Ok(None)
+    }
 }
 
 /// The real thing: local voices go to the worker, provider voices over HTTP.
@@ -59,6 +68,9 @@ pub struct Studio {
     config: Config,
     voice: Option<EngineClient>,
     ear: Option<EngineClient>,
+    /// Music and sound effects. Started only after the voice and the ear are gone, so two
+    /// models never share the memory of the Mac.
+    composer: Option<EngineClient>,
     agent: Option<ureq::Agent>,
     /// Where the workers' diagnostics go.
     engine_log: Option<std::path::PathBuf>,
@@ -71,6 +83,7 @@ impl Studio {
             config,
             voice: None,
             ear: None,
+            composer: None,
             agent: None,
             engine_log,
         }
@@ -91,6 +104,7 @@ impl Studio {
     /// Returns an error when the worker cannot be found or started.
     pub fn engine(&mut self) -> Result<&mut EngineClient> {
         if self.voice.is_none() {
+            self.composer = None;
             self.voice = Some(self.start("voice")?);
         }
         self.voice
@@ -104,6 +118,7 @@ impl Studio {
     /// Returns an error when the worker cannot be found or started.
     pub fn ear(&mut self) -> Result<&mut EngineClient> {
         if self.ear.is_none() {
+            self.composer = None;
             self.ear = Some(self.start("ear")?);
         }
         self.ear
@@ -129,5 +144,19 @@ impl Synth for Studio {
 
     fn second_opinion(&mut self, wav: &Path, language: &str) -> Result<Option<String>> {
         self.ear()?.transcribe(wav, language, "parakeet").map(Some)
+    }
+
+    fn compose(&mut self, request: &ComposeRequest<'_>) -> Result<Option<u64>> {
+        if self.composer.is_none() {
+            // Dropping a worker shuts it down and frees its model.
+            self.voice = None;
+            self.ear = None;
+            self.composer = Some(self.start("sound")?);
+        }
+        let composer = self
+            .composer
+            .as_mut()
+            .ok_or_else(|| Error::Engine("not started".to_owned()))?;
+        composer.compose(request, &mut |_| {}).map(Some)
     }
 }

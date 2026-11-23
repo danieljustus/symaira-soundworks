@@ -1,0 +1,801 @@
+{
+  "schema": 1,
+  "sample_rate": 48000,
+  "chapter": 0,
+  "title": "Die Belagerung",
+  "samples": 1106888,
+  "seconds": 23.060166666666667,
+  "mix": "mix.wav",
+  "peaks": "mix.pk",
+  "peak_bucket": 480,
+  "sound_mix": "full.wav",
+  "counts": {
+    "segments": 6,
+    "ok": 6,
+    "review": 0,
+    "bad": 0,
+    "missing": 0,
+    "sounds": 4
+  },
+  "items": [
+    {
+      "type": "pause",
+      "start": 0,
+      "samples": 14400,
+      "ms": 300,
+      "kind": "start"
+    },
+    {
+      "type": "sound",
+      "start": 14400,
+      "samples": 1054088,
+      "status": "ok",
+      "index": 1,
+      "layer": "music",
+      "description": "calm medieval lute and soft strings, slow, unobtrusive, instrumental",
+      "stop": false,
+      "under": false,
+      "seconds": 20.0,
+      "gain_db": 0.0,
+      "take": 1,
+      "seed": 1180117469209857567,
+      "key": "a52bebfa86e3a8ad8c0c4399644a22a5",
+      "make_seconds": 22.0,
+      "span": {
+        "start": 42,
+        "end": 125
+      },
+      "gain_db_applied": -3.6939219106053294,
+      "audible": 1054088
+    },
+    {
+      "type": "segment",
+      "start": 14400,
+      "samples": 61440,
+      "status": "ok",
+      "index": 1,
+      "kind": "heading",
+      "key": "34ca17cd1fe5383d8b361d1c521569ce",
+      "base_key": "34ca17cd1fe5383d8b361d1c521569ce",
+      "take": 0,
+      "voice": "yan",
+      "language": "de",
+      "text": "Die Belagerung",
+      "spoken": "Die Belagerung",
+      "tokens": [
+        {
+          "text": "Die",
+          "word": {
+            "start": 129,
+            "end": 132
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Belagerung",
+          "word": {
+            "start": 133,
+            "end": 143
+          },
+          "emphasis": "none"
+        }
+      ],
+      "span": {
+        "start": 129,
+        "end": 143
+      },
+      "paragraph": 1,
+      "lead": 10637,
+      "trail": 8409,
+      "check": {
+        "heard": "Die Belagerung.",
+        "word_error": 0.0,
+        "missing": [],
+        "extra": []
+      },
+      "words": [
+        {
+          "token": 0,
+          "start": 10637,
+          "end": 21942
+        },
+        {
+          "token": 1,
+          "start": 21942,
+          "end": 53031
+        }
+      ]
+    },
+    {
+      "type": "pause",
+      "start": 75840,
+      "samples": 48000,
+      "ms": 1000,
+      "kind": "heading",
+      "anchor": 143
+    },
+    {
+      "type": "segment",
+      "start": 123840,
+      "samples": 138240,
+      "status": "ok",
+      "index": 2,
+      "kind": "text",
+      "key": "76c9aff35164590202ac0cb727bd83e6",
+      "base_key": "76c9aff35164590202ac0cb727bd83e6",
+      "take": 0,
+      "voice": "yan",
+      "language": "de",
+      "text": "Am Morgen lag Nebel über der Burg.",
+      "spoken": "Am Morgen lag Nebel über der Burg.",
+      "tokens": [
+        {
+          "text": "Am",
+          "word": {
+            "start": 145,
+            "end": 147
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Morgen",
+          "word": {
+            "start": 148,
+            "end": 154
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "lag",
+          "word": {
+            "start": 155,
+            "end": 158
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Nebel",
+          "word": {
+            "start": 159,
+            "end": 164
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "über",
+          "word": {
+            "start": 165,
+            "end": 170
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "der",
+          "word": {
+            "start": 171,
+            "end": 174
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Burg.",
+          "word": {
+            "start": 175,
+            "end": 179
+          },
+          "emphasis": "none"
+        }
+      ],
+      "span": {
+        "start": 145,
+        "end": 180
+      },
+      "paragraph": 2,
+      "lead": 8749,
+      "trail": 5672,
+      "check": {
+        "heard": "Am Morgen lag Nebel über der Burg.",
+        "word_error": 0.0,
+        "missing": [],
+        "extra": []
+      },
+      "words": [
+        {
+          "token": 0,
+          "start": 8749,
+          "end": 19261
+        },
+        {
+          "token": 1,
+          "start": 19261,
+          "end": 43789
+        },
+        {
+          "token": 2,
+          "start": 55309,
+          "end": 68186
+        },
+        {
+          "token": 3,
+          "start": 68186,
+          "end": 87500
+        },
+        {
+          "token": 4,
+          "start": 87500,
+          "end": 103596
+        },
+        {
+          "token": 5,
+          "start": 103596,
+          "end": 116472
+        },
+        {
+          "token": 6,
+          "start": 116472,
+          "end": 132568
+        }
+      ]
+    },
+    {
+      "type": "pause",
+      "start": 262080,
+      "samples": 9600,
+      "ms": 200,
+      "kind": "sentence",
+      "anchor": 180
+    },
+    {
+      "type": "segment",
+      "start": 271680,
+      "samples": 92160,
+      "status": "ok",
+      "index": 3,
+      "kind": "text",
+      "key": "f22d3f5668e2d78027fd27cabb6d17bc",
+      "base_key": "f22d3f5668e2d78027fd27cabb6d17bc",
+      "take": 0,
+      "voice": "yan",
+      "language": "de",
+      "text": "Niemand sprach ein Wort.",
+      "spoken": "Niemand sprach ein Wort.",
+      "tokens": [
+        {
+          "text": "Niemand",
+          "word": {
+            "start": 181,
+            "end": 188
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "sprach",
+          "word": {
+            "start": 189,
+            "end": 195
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "ein",
+          "word": {
+            "start": 196,
+            "end": 199
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Wort.",
+          "word": {
+            "start": 200,
+            "end": 204
+          },
+          "emphasis": "none"
+        }
+      ],
+      "span": {
+        "start": 181,
+        "end": 205
+      },
+      "paragraph": 2,
+      "lead": 792,
+      "trail": 12174,
+      "check": {
+        "heard": "Niemand sprach ein Wort.",
+        "word_error": 0.0,
+        "missing": [],
+        "extra": []
+      },
+      "words": [
+        {
+          "token": 0,
+          "start": 792,
+          "end": 792
+        },
+        {
+          "token": 1,
+          "start": 15672,
+          "end": 43809
+        },
+        {
+          "token": 2,
+          "start": 43809,
+          "end": 59888
+        },
+        {
+          "token": 3,
+          "start": 59888,
+          "end": 79986
+        }
+      ]
+    },
+    {
+      "type": "pause",
+      "start": 363840,
+      "samples": 24000,
+      "ms": 500,
+      "kind": "paragraph",
+      "anchor": 205
+    },
+    {
+      "type": "sound",
+      "start": 387840,
+      "samples": 168968,
+      "status": "ok",
+      "index": 2,
+      "layer": "sfx",
+      "description": "heavy wooden castle door creaks open slowly",
+      "stop": false,
+      "under": false,
+      "seconds": 4.0,
+      "gain_db": 0.0,
+      "take": 1,
+      "seed": 4887299261584850617,
+      "key": "de42f4d4e0a4094558a8c375c4ca3a63",
+      "make_seconds": 4.0,
+      "span": {
+        "start": 207,
+        "end": 262
+      },
+      "gain_db_applied": -1.601095344427542,
+      "audible": 168968
+    },
+    {
+      "type": "pause",
+      "start": 556808,
+      "samples": 24000,
+      "ms": 500,
+      "kind": "paragraph"
+    },
+    {
+      "type": "segment",
+      "start": 580808,
+      "samples": 153600,
+      "status": "ok",
+      "index": 4,
+      "kind": "text",
+      "key": "8a199c89e0408e2ff0a6f66297eede6b",
+      "base_key": "8a199c89e0408e2ff0a6f66297eede6b",
+      "take": 0,
+      "voice": "yan",
+      "language": "de",
+      "text": "Der Hauptmann trat in den Hof und sah zum Himmel.",
+      "spoken": "Der Hauptmann trat in den Hof und sah zum Himmel.",
+      "tokens": [
+        {
+          "text": "Der",
+          "word": {
+            "start": 264,
+            "end": 267
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Hauptmann",
+          "word": {
+            "start": 268,
+            "end": 277
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "trat",
+          "word": {
+            "start": 278,
+            "end": 282
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "in",
+          "word": {
+            "start": 283,
+            "end": 285
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "den",
+          "word": {
+            "start": 286,
+            "end": 289
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Hof",
+          "word": {
+            "start": 290,
+            "end": 293
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "und",
+          "word": {
+            "start": 294,
+            "end": 297
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "sah",
+          "word": {
+            "start": 298,
+            "end": 301
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "zum",
+          "word": {
+            "start": 302,
+            "end": 305
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "Himmel.",
+          "word": {
+            "start": 306,
+            "end": 312
+          },
+          "emphasis": "none"
+        }
+      ],
+      "span": {
+        "start": 264,
+        "end": 313
+      },
+      "paragraph": 3,
+      "lead": 16693,
+      "trail": 13405,
+      "check": {
+        "heard": "Der Hauptmann trat in den Hof und sah zum Himmel.",
+        "word_error": 0.0,
+        "missing": [],
+        "extra": []
+      },
+      "pace": 0.0659732905982906,
+      "words": [
+        {
+          "token": 0,
+          "start": 16693,
+          "end": 26775
+        },
+        {
+          "token": 1,
+          "start": 26775,
+          "end": 51979
+        },
+        {
+          "token": 2,
+          "start": 51979,
+          "end": 64582
+        },
+        {
+          "token": 3,
+          "start": 64582,
+          "end": 72143
+        },
+        {
+          "token": 4,
+          "start": 72143,
+          "end": 82225
+        },
+        {
+          "token": 5,
+          "start": 82225,
+          "end": 92306
+        },
+        {
+          "token": 6,
+          "start": 92306,
+          "end": 102388
+        },
+        {
+          "token": 7,
+          "start": 102388,
+          "end": 112470
+        },
+        {
+          "token": 8,
+          "start": 112470,
+          "end": 122552
+        },
+        {
+          "token": 9,
+          "start": 122552,
+          "end": 140195
+        }
+      ]
+    },
+    {
+      "type": "pause",
+      "start": 734408,
+      "samples": 24000,
+      "ms": 500,
+      "kind": "paragraph",
+      "anchor": 313
+    },
+    {
+      "type": "sound",
+      "start": 758408,
+      "samples": 348480,
+      "status": "ok",
+      "index": 3,
+      "layer": "ambience",
+      "description": "light rain on stone, distant thunder",
+      "stop": false,
+      "under": false,
+      "seconds": 15.0,
+      "gain_db": 0.0,
+      "take": 1,
+      "seed": 1160432461164391268,
+      "key": "7cbf9a36c8479af07f070956a9df53a2",
+      "make_seconds": 16.5,
+      "span": {
+        "start": 315,
+        "end": 369
+      },
+      "gain_db_applied": -5.970688236868149,
+      "audible": 348480
+    },
+    {
+      "type": "sound",
+      "start": 758408,
+      "samples": 0,
+      "status": "ok",
+      "index": 4,
+      "layer": "sfx",
+      "description": "distant cannon fires, deep boom",
+      "stop": false,
+      "under": true,
+      "seconds": 3.0,
+      "gain_db": 0.0,
+      "take": 1,
+      "seed": 3933015753911950369,
+      "key": "62fc0e870544f1a023a6e5f6154b15ff",
+      "make_seconds": 3.0,
+      "span": {
+        "start": 371,
+        "end": 416
+      },
+      "gain_db_applied": -4.0770617497105075,
+      "audible": 105401
+    },
+    {
+      "type": "segment",
+      "start": 758408,
+      "samples": 138240,
+      "status": "ok",
+      "index": 5,
+      "kind": "text",
+      "key": "64ca83ecd4e27507e5fa443224941ffa",
+      "base_key": "64ca83ecd4e27507e5fa443224941ffa",
+      "take": 0,
+      "voice": "yan",
+      "language": "de",
+      "text": "„Sie kommen“, sagte er leise.",
+      "spoken": "„Sie kommen“, sagte er leise.",
+      "tokens": [
+        {
+          "text": "„Sie",
+          "word": {
+            "start": 421,
+            "end": 424
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "kommen“,",
+          "word": {
+            "start": 425,
+            "end": 431
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "sagte",
+          "word": {
+            "start": 436,
+            "end": 441
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "er",
+          "word": {
+            "start": 442,
+            "end": 444
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "leise.",
+          "word": {
+            "start": 445,
+            "end": 450
+          },
+          "emphasis": "none"
+        }
+      ],
+      "span": {
+        "start": 418,
+        "end": 451
+      },
+      "paragraph": 4,
+      "lead": 7501,
+      "trail": 13241,
+      "check": {
+        "heard": "Sie kommen, sagte er leise.",
+        "word_error": 0.0,
+        "missing": [],
+        "extra": []
+      },
+      "words": [
+        {
+          "token": 0,
+          "start": 7501,
+          "end": 20417
+        },
+        {
+          "token": 1,
+          "start": 20417,
+          "end": 43021
+        },
+        {
+          "token": 2,
+          "start": 70381,
+          "end": 92228
+        },
+        {
+          "token": 3,
+          "start": 92228,
+          "end": 103152
+        },
+        {
+          "token": 4,
+          "start": 103152,
+          "end": 124999
+        }
+      ]
+    },
+    {
+      "type": "pause",
+      "start": 896648,
+      "samples": 9600,
+      "ms": 200,
+      "kind": "sentence",
+      "anchor": 451
+    },
+    {
+      "type": "segment",
+      "start": 906248,
+      "samples": 138240,
+      "status": "ok",
+      "index": 6,
+      "kind": "text",
+      "key": "e3b880f61c47b61e7082ab9703c72004",
+      "base_key": "e3b880f61c47b61e7082ab9703c72004",
+      "take": 0,
+      "voice": "yan",
+      "language": "de",
+      "text": "„Haltet euch bereit.“",
+      "spoken": "„Haltet euch bereit.“",
+      "tokens": [
+        {
+          "text": "„Haltet",
+          "word": {
+            "start": 455,
+            "end": 461
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "euch",
+          "word": {
+            "start": 462,
+            "end": 466
+          },
+          "emphasis": "none"
+        },
+        {
+          "text": "bereit.“",
+          "word": {
+            "start": 467,
+            "end": 473
+          },
+          "emphasis": "none"
+        }
+      ],
+      "span": {
+        "start": 452,
+        "end": 477
+      },
+      "paragraph": 4,
+      "lead": 44983,
+      "trail": 35341,
+      "check": {
+        "heard": "Halte euch bereit.",
+        "word_error": 0.0,
+        "missing": [],
+        "extra": []
+      },
+      "words": [
+        {
+          "token": 0,
+          "start": 44983,
+          "end": 66320
+        },
+        {
+          "token": 1,
+          "start": 66320,
+          "end": 81562
+        },
+        {
+          "token": 2,
+          "start": 81562,
+          "end": 102899
+        }
+      ]
+    },
+    {
+      "type": "pause",
+      "start": 1044488,
+      "samples": 24000,
+      "ms": 500,
+      "kind": "paragraph",
+      "anchor": 477
+    },
+    {
+      "type": "sound",
+      "start": 1068488,
+      "samples": 0,
+      "status": "ok",
+      "index": 5,
+      "layer": "music",
+      "description": "",
+      "stop": true,
+      "under": false,
+      "seconds": 30.0,
+      "gain_db": 0.0,
+      "take": 1,
+      "seed": 8203414616412130826,
+      "key": "",
+      "make_seconds": 32.0,
+      "span": {
+        "start": 479,
+        "end": 492
+      },
+      "audible": 0
+    },
+    {
+      "type": "pause",
+      "start": 1068488,
+      "samples": 38400,
+      "ms": 800,
+      "kind": "end"
+    }
+  ]
+}

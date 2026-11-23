@@ -361,6 +361,61 @@ enum EditWhat {
         #[arg(long)]
         speaker: Option<String>,
     },
+    /// Change or remove a sound mark ([music: …], [ambience: …], [sfx: …])
+    Sound {
+        #[command(flatten)]
+        script: ScriptArgs,
+        /// Number of the sound mark, as shown by `check`
+        #[arg(long)]
+        sound: usize,
+        /// What it should sound like, or `stop` to end a bed
+        #[arg(long)]
+        description: Option<String>,
+        /// Length such as 4s, or `default`
+        #[arg(long)]
+        seconds: Option<String>,
+        /// Level against the usual level, such as -6dB, or `default`
+        #[arg(long, allow_hyphen_values = true)]
+        level: Option<String>,
+        /// Version of the sound, 1 for the first, or `default`
+        #[arg(long)]
+        take: Option<String>,
+        /// A sound effect lies under the next sentence instead of being waited for
+        #[arg(long, conflicts_with = "wait")]
+        under: bool,
+        /// The speech waits for the sound effect
+        #[arg(long)]
+        wait: bool,
+        /// Remove the mark and its line
+        #[arg(long)]
+        remove: bool,
+    },
+    /// Put a new sound mark before the paragraph of a segment, or at the end
+    AddSound {
+        #[command(flatten)]
+        script: ScriptArgs,
+        /// music, ambience or sfx
+        #[arg(long, value_enum)]
+        layer: LayerArg,
+        /// What it should sound like, in English, or `stop` to end a bed
+        #[arg(long)]
+        description: String,
+        /// Before the paragraph of this segment (default: at the end of the script)
+        #[arg(long)]
+        before: Option<usize>,
+        /// Length such as 4s
+        #[arg(long)]
+        seconds: Option<String>,
+        /// Level against the usual level, such as -6dB
+        #[arg(long, allow_hyphen_values = true)]
+        level: Option<String>,
+        /// Version of the sound, 1 for the first
+        #[arg(long)]
+        take: Option<u32>,
+        /// A sound effect lies under the next sentence instead of being waited for
+        #[arg(long)]
+        under: bool,
+    },
     /// Give a speaker name a voice of the library, in the head of the script
     Cast {
         /// Script file
@@ -372,6 +427,50 @@ enum EditWhat {
         #[arg(long)]
         voice: Option<String>,
     },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum LayerArg {
+    Music,
+    Ambience,
+    Sfx,
+}
+
+impl From<LayerArg> for script::SoundLayer {
+    fn from(value: LayerArg) -> Self {
+        match value {
+            LayerArg::Music => Self::Music,
+            LayerArg::Ambience => Self::Ambience,
+            LayerArg::Sfx => Self::Sfx,
+        }
+    }
+}
+
+/// `4s` or `default` into seconds; `None` for default.
+fn seconds_arg(text: &str) -> CliResult<Option<f32>> {
+    if text.eq_ignore_ascii_case("default") {
+        return Ok(None);
+    }
+    let ms = script::parse_duration(text)
+        .ok_or_else(|| other("--seconds is e.g. 4s, 1.5s or default"))?;
+    Ok(Some(ms as f32 / 1000.0))
+}
+
+/// `-6dB`, `-6` or `default` into dB; `None` for default.
+fn level_arg(text: &str) -> CliResult<Option<f32>> {
+    if text.eq_ignore_ascii_case("default") {
+        return Ok(None);
+    }
+    let number = text
+        .trim()
+        .trim_end_matches(['B', 'b'])
+        .trim_end_matches(['d', 'D'])
+        .trim();
+    number
+        .replace(',', ".")
+        .parse::<f32>()
+        .map(Some)
+        .map_err(|_| other("--level is e.g. -6dB or default"))
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -679,15 +778,21 @@ fn render_cmd(args: &RenderArgs, json: bool) -> CliResult<()> {
     if args.no_export {
         return Ok(());
     }
-    let missing: usize = project
-        .chapters
-        .iter()
-        .filter(|c| chapters.as_ref().is_none_or(|list| list.contains(&c.index)))
-        .map(|c| c.counts.missing)
-        .sum();
-    if missing > 0 {
+    let selected = || {
+        project
+            .chapters
+            .iter()
+            .filter(|c| chapters.as_ref().is_none_or(|list| list.contains(&c.index)))
+    };
+    let missing: usize = selected().map(|c| c.counts.missing).sum();
+    let sounds_missing: usize = selected().map(|c| c.counts.sounds_missing).sum();
+    if missing + sounds_missing > 0 {
         if !json {
-            out!("No file written: {missing} segment(s) have no audio yet.");
+            if missing > 0 {
+                out!("No file written: {missing} segment(s) have no audio yet.");
+            } else {
+                out!("No file written: {sounds_missing} sound mark(s) have no clip yet.");
+            }
         }
         return Ok(());
     }
@@ -708,9 +813,29 @@ fn run_render(loaded: &Loaded, options: &RenderOptions, json: bool) -> CliResult
                 segments,
                 to_synthesise,
                 chapters,
+                sounds_to_make,
             } => {
                 out!("{segments} segments in {chapters} chapter(s), {to_synthesise} to synthesise");
+                if *sounds_to_make > 0 {
+                    out!("{sounds_to_make} sound(s) to make after the speech");
+                }
             }
+            Event::Sound {
+                done,
+                of,
+                seconds,
+                synth_ms,
+                description,
+                ..
+            } => {
+                out!(
+                    "[sound {done}/{of}] {:>4.1}s in {:>4.1}s  {}",
+                    seconds,
+                    *synth_ms as f64 / 1000.0,
+                    shorten(description, 56)
+                );
+            }
+            Event::SoundFailed { index, message } => eprintln!("sound {index} failed: {message}"),
             Event::Clip {
                 done,
                 of,
@@ -803,7 +928,8 @@ fn layout_cmd(args: &LayoutArgs, json: bool) -> CliResult<()> {
 
 fn clean_cmd(args: &CleanArgs, json: bool) -> CliResult<()> {
     let loaded = load(&args.script)?;
-    let unused = render::unused_clips(&loaded.plan, &loaded.ws)?;
+    let mut unused = render::unused_clips(&loaded.plan, &loaded.ws)?;
+    unused.extend(render::unused_sounds(&loaded.plan, &loaded.ws)?);
     let bytes: u64 = unused
         .iter()
         .filter_map(|p| std::fs::metadata(p).ok())
@@ -856,6 +982,8 @@ fn check_cmd(args: &ScriptArgs, json: bool) -> CliResult<()> {
             "voices": plan.voices.values().map(|v| json!({"key": v.key, "description": v.describe()})).collect::<Vec<_>>(),
             "warnings": plan.warnings,
             "rendered": plan.segments().filter(|s| existing(&s.key)).count(),
+            "sounds": plan.cues().filter(|c| !c.stop).count(),
+            "sounds_made": plan.cues().filter(|c| !c.stop && loaded.ws.sound(&c.key).is_file()).count(),
             "findings": render::findings(plan, &loaded.ws),
         }));
         return Ok(());
@@ -887,6 +1015,39 @@ fn check_cmd(args: &ScriptArgs, json: bool) -> CliResult<()> {
             chapter.index + 1,
             chapter.title
         );
+        for cue in chapter.cues() {
+            let state = if cue.stop {
+                String::new()
+            } else if loaded.ws.sound(&cue.key).is_file() {
+                ", made".to_owned()
+            } else {
+                ", not made yet".to_owned()
+            };
+            let what = if cue.stop {
+                "stop".to_owned()
+            } else {
+                let mut settings = vec![format!("{} s", cue.seconds)];
+                if cue.gain_db != 0.0 {
+                    settings.push(format!("{:+} dB", cue.gain_db));
+                }
+                if cue.take > 1 {
+                    settings.push(format!("take {}", cue.take));
+                }
+                if cue.under {
+                    settings.push("under the next sentence".to_owned());
+                }
+                format!(
+                    "{} ({})",
+                    shorten(&cue.description, 60),
+                    settings.join(", ")
+                )
+            };
+            out!(
+                "       sound {} {}: {what}{state}",
+                cue.index,
+                cue.layer.word()
+            );
+        }
     }
     // What an earlier render left to listen to again.
     let findings = render::findings(plan, &loaded.ws);
@@ -1292,7 +1453,101 @@ fn prepare_cmd(args: &PrepareArgs, json: bool) -> CliResult<()> {
     Ok(())
 }
 
+/// `edit sound` and `edit add-sound`: the mark is addressed by its own number.
+fn edit_sound_cmd(what: &EditWhat, json: bool) -> CliResult<()> {
+    let script_args = match what {
+        EditWhat::Sound { script, .. } | EditWhat::AddSound { script, .. } => script,
+        _ => unreachable!("only sound edits come here"),
+    };
+    let loaded = load(script_args)?;
+    let (source, script, plan) = (&loaded.source, &loaded.script, &loaded.plan);
+    let edited = match what {
+        EditWhat::Sound {
+            sound,
+            description,
+            seconds,
+            level,
+            take,
+            under,
+            wait,
+            remove,
+            ..
+        } => {
+            let take = take
+                .as_deref()
+                .map(|t| {
+                    if t.eq_ignore_ascii_case("default") {
+                        Ok(None)
+                    } else {
+                        t.parse::<u32>()
+                            .map(Some)
+                            .map_err(|_| other("--take is a number or default"))
+                    }
+                })
+                .transpose()?;
+            let change = edit::SoundChange {
+                description: description.clone(),
+                seconds: seconds.as_deref().map(seconds_arg).transpose()?,
+                gain_db: level.as_deref().map(level_arg).transpose()?,
+                take,
+                under: if *under {
+                    Some(true)
+                } else if *wait {
+                    Some(false)
+                } else {
+                    None
+                },
+                remove: *remove,
+            };
+            edit::set_sound(source, script, plan, *sound, &change)?
+        }
+        EditWhat::AddSound {
+            layer,
+            description,
+            before,
+            seconds,
+            level,
+            take,
+            under,
+            ..
+        } => {
+            let stop = description.trim().eq_ignore_ascii_case("stop");
+            let mark = script::SoundMark {
+                layer: (*layer).into(),
+                description: if stop {
+                    String::new()
+                } else {
+                    description.trim().to_owned()
+                },
+                stop,
+                under: *under,
+                seconds: seconds.as_deref().map(seconds_arg).transpose()?.flatten(),
+                gain_db: level.as_deref().map(level_arg).transpose()?.flatten(),
+                take: *take,
+                span: script::Span::new(0, 0),
+            };
+            edit::add_sound(source, script, plan, *before, &mark)?
+        }
+        _ => unreachable!("only sound edits come here"),
+    };
+    if edited != *source {
+        load_source(
+            &loaded.path,
+            edited.clone(),
+            script_args.voice.as_deref(),
+            script_args.work.as_deref(),
+        )?;
+    }
+    write_edit(&loaded.path, source, &edited, json)
+}
+
 fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
+    if matches!(
+        args.what,
+        EditWhat::Sound { .. } | EditWhat::AddSound { .. }
+    ) {
+        return edit_sound_cmd(&args.what, json);
+    }
     let script_args = match &args.what {
         EditWhat::Pause { at, .. }
         | EditWhat::Emphasis { at, .. }
@@ -1310,6 +1565,7 @@ fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
             script::parse(&edited)?;
             return write_edit(path, &source, &edited, json);
         }
+        EditWhat::Sound { .. } | EditWhat::AddSound { .. } => unreachable!("handled above"),
     };
     let segment_of = |what: &EditWhat| match what {
         EditWhat::Pause { at, .. }
@@ -1317,7 +1573,9 @@ fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
         | EditWhat::Style { at, .. }
         | EditWhat::Text { at, .. }
         | EditWhat::Speaker { at, .. } => at.segment,
-        EditWhat::Cast { .. } => unreachable!("handled above"),
+        EditWhat::Cast { .. } | EditWhat::Sound { .. } | EditWhat::AddSound { .. } => {
+            unreachable!("handled above")
+        }
     };
     let at = SegmentArgs {
         script: script_args.clone(),
@@ -1352,7 +1610,9 @@ fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
         EditWhat::Speaker { speaker, .. } => {
             edit::set_speaker(source, script, plan, at.segment, speaker.as_deref())?
         }
-        EditWhat::Cast { .. } => unreachable!("handled above"),
+        EditWhat::Cast { .. } | EditWhat::Sound { .. } | EditWhat::AddSound { .. } => {
+            unreachable!("handled above")
+        }
     };
     if edited != *source {
         // The edited script must still be a script the same voices can read.

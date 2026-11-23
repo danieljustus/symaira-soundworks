@@ -14,12 +14,15 @@ pub const ENGINE: &str = "sa3";
 pub const VARIANT: &str = "medium-int8";
 pub const MODEL_ID: &str = "aufklarer/Stable-Audio-3-DiT-Medium-MLX-8bit";
 pub const LICENSE: &str = "Stability AI Community License: free below USD 1M yearly revenue";
+/// Sampler steps and guidance the model was distilled for.
+pub const STEPS: u32 = 8;
+pub const CFG: f32 = 1.0;
 /// Longest length the model takes, in seconds.
 pub const MAX_SECONDS: f32 = 384.0;
 /// Highest sample peak after normalising, in dBFS.
 pub const CEILING_DBFS: f64 = -1.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Sfx,
@@ -363,6 +366,75 @@ pub fn write(audio: &Stereo, out: &Path) -> Result<()> {
     std::fs::rename(&partial, out).map_err(|e| Error::io(out, e))
 }
 
+/// Converts what the model wrote (float stereo at its own rate) into a clip of the workspace's
+/// rate, still float stereo, with the system converter. The file appears complete or not at all.
+///
+/// # Errors
+/// Returns an error when the conversion fails.
+pub fn convert(input: &Path, output: &Path, rate: u32) -> Result<()> {
+    let mut partial = output.file_name().unwrap_or_default().to_os_string();
+    partial.push(".partial");
+    let partial = output.with_file_name(partial);
+    let format = format!("LEF32@{rate}");
+    audio::run(
+        "/usr/bin/afconvert",
+        &[
+            "-f".as_ref(),
+            "WAVE".as_ref(),
+            "-d".as_ref(),
+            format.as_ref(),
+            "-c".as_ref(),
+            "2".as_ref(),
+            input.as_os_str(),
+            partial.as_os_str(),
+        ],
+    )?;
+    std::fs::rename(&partial, output).map_err(|e| Error::io(output, e))
+}
+
+/// Cuts silence (below -50 dBFS) off the end of a sound effect, keeping 50 ms of it and
+/// fading the last 20 ms, so a script does not wait for nothing.
+pub fn trim_tail(audio: &mut Stereo) {
+    let threshold = 10_f32.powf(-50.0 / 20.0);
+    let frames = audio.frames();
+    let last = (0..frames)
+        .rev()
+        .find(|&i| audio.left[i].abs() > threshold || audio.right[i].abs() > threshold);
+    let keep = (audio.rate as usize / 20).min(frames);
+    let end = last
+        .map_or(keep, |last| (last + 1 + keep).min(frames))
+        .max(1);
+    audio.left.truncate(end);
+    audio.right.truncate(end);
+    let fade = (audio.rate as usize / 50).min(end);
+    for k in 0..fade {
+        let gain = k as f32 / fade as f32;
+        audio.left[end - 1 - k] *= gain;
+        audio.right[end - 1 - k] *= gain;
+    }
+}
+
+/// Name of a clip of the model: a hash of everything that decides how it sounds.
+#[must_use]
+pub fn clip_key(description: &str, make_seconds: f32, seed: u64) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    for part in [
+        "sound1",
+        ENGINE,
+        MODEL_ID,
+        description.trim(),
+        &format!("{make_seconds:.3}"),
+        &STEPS.to_string(),
+        &format!("{CFG:.3}"),
+        &seed.to_string(),
+    ] {
+        hasher.update(part.as_bytes());
+        hasher.update([0]);
+    }
+    hex::encode(&hasher.finalize()[..16])
+}
+
 /// Seed for a description when none is given: the same description gives the same sound.
 #[must_use]
 pub fn default_seed(prompt: &str) -> u64 {
@@ -460,6 +532,16 @@ mod tests {
         assert_eq!(back.frames(), audio.frames());
         assert!((back.left[100] - audio.left[100]).abs() < 1e-4);
         assert!((back.right[100] - audio.right[100]).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_silent_tail_is_cut_off() {
+        let mut audio = sine(1000, 1.0, 50.0, 0.5, 0.5);
+        audio.left.extend(vec![0.0; 2000]);
+        audio.right.extend(vec![0.0; 2000]);
+        trim_tail(&mut audio);
+        assert_eq!(audio.frames(), 1000 + 50);
+        assert_eq!(audio.left[audio.frames() - 1], 0.0);
     }
 
     #[test]

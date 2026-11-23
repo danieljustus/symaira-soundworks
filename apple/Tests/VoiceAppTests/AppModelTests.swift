@@ -271,3 +271,25 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
     #expect(model.editorText == "Gut.\n[mira]")
     #expect(!model.hasUnsavedText)
 }
+
+@MainActor
+@Test func aSoundMarkIsChangedThroughTheToolAndTheLabKnowsWhereANewOneGoes() async throws {
+    let stage = try Stage()
+    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    let model = AppModel(defaults: stage.defaults)
+    model.start()
+    try await eventually("the chapter is shown") { model.chapter != nil }
+
+    // A new sound goes before the selected sentence.
+    model.select(0)
+    model.openSoundLab()
+    #expect(model.soundLab?.mark == nil)
+    #expect(model.soundLab?.before == 1)
+    model.soundLab = nil
+
+    // `edit sound <script> --sound 1 --take 2`: the stand-in appends the take.
+    model.changeSound(1, SoundChange(take: 2))
+    try await eventually("the change is written") { !model.isApplying && stage.text != stage.original }
+    #expect(stage.text == stage.original + "[2]")
+    #expect(model.notice == nil)
+}

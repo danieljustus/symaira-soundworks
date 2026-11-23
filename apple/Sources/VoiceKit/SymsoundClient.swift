@@ -54,7 +54,8 @@ public struct SymsoundClient: Sendable {
         let timeline = try JSONDecoder.symsound.decode(
             Timeline.self, from: Data(contentsOf: dir.appendingPathComponent("timeline.json")))
         let peaks = try Peaks(data: Data(contentsOf: dir.appendingPathComponent(timeline.peaks)))
-        return LoadedChapter(timeline: timeline, peaks: peaks, mix: dir.appendingPathComponent(timeline.mix))
+        return LoadedChapter(
+            timeline: timeline, peaks: peaks, mix: dir.appendingPathComponent(timeline.soundMix ?? timeline.mix))
     }
 
     public func cast(script: URL) async throws -> CastInfo {
@@ -107,6 +108,22 @@ public struct SymsoundClient: Sendable {
     /// Asks for another take of a segment; the next render records it.
     public func retake(script: URL, segment: Int) async throws {
         _ = try await run(Ignored.self, ["retake", script.path, "--segment", String(segment)])
+    }
+
+    /// Changes a sound mark. Absent values stay as they are; `default` takes a setting out.
+    public func editSound(script: URL, sound: Int, change: SoundChange) async throws {
+        _ = try await run(Ignored.self, ["edit", "sound", script.path, "--sound", String(sound)] + change.arguments)
+    }
+
+    /// Puts a new sound mark before the paragraph of a segment, or at the end of the script.
+    public func addSound(
+        script: URL, layer: SoundLayer, description: String, before segment: Int?, seconds: Double?, take: Int?
+    ) async throws {
+        var arguments = ["edit", "add-sound", script.path, "--layer", layer.rawValue, "--description", description]
+        if let segment { arguments += ["--before", String(segment)] }
+        if let seconds { arguments += ["--seconds", SoundChange.length(seconds)] }
+        if let take { arguments += ["--take", String(take)] }
+        _ = try await run(Ignored.self, arguments)
     }
 
     private func edit(_ script: URL, _ segment: Int, _ what: String, _ rest: [String]) async throws {
@@ -193,6 +210,21 @@ public struct SymsoundClient: Sendable {
         if expand { arguments.append("--expand") }
         if direct { arguments.append("--direct") }
         _ = try await run(Ignored.self, arguments, timeout: 3600)
+    }
+
+    /// Makes takes of a sound from a description into a folder, the way a script mark with
+    /// `{take n}` makes take n: the same description and length give the same sound.
+    public func compose(
+        music: Bool, looped: Bool, description: String, seconds: Double, takes: Int, into folder: URL
+    ) async throws -> [ComposedTake] {
+        struct Answer: Decodable { var files: [ComposedTake] }
+        var arguments = [
+            music ? "music" : "sfx", description, "--seconds", String(seconds), "--takes", String(takes),
+            "--output", folder.appendingPathComponent("take.wav").path,
+        ]
+        // A bed of a script is made as a loop; so the same seed gives the same sound here.
+        if looped { arguments.append("--loop") }
+        return try await run(Answer.self, arguments, timeout: 1800).files
     }
 
     public func speak(_ text: String, voice: String, language: String, to output: URL) async throws {
@@ -301,6 +333,55 @@ public struct SymsoundClient: Sendable {
 /// One chapter as the app shows it.
 public struct LoadedChapter: Sendable, Equatable {
     public var timeline: Timeline
+    /// Peaks of the speech: what the waveform shows.
     public var peaks: Peaks
+    /// What is played: the mix with music and effects when there are any, else the speech.
     public var mix: URL
+}
+
+/// A change to a sound mark, as `symsound edit sound` takes it. `nil` leaves a setting alone.
+public struct SoundChange: Sendable, Equatable {
+    public var description: String?
+    /// Seconds, or 0 for the usual length.
+    public var seconds: Double?
+    /// dB against the usual level of the layer, 0 for the usual level.
+    public var gainDb: Double?
+    /// Version, 1 for the first.
+    public var take: Int?
+    public var under: Bool?
+    public var remove = false
+
+    public init(
+        description: String? = nil, seconds: Double? = nil, gainDb: Double? = nil, take: Int? = nil,
+        under: Bool? = nil, remove: Bool = false
+    ) {
+        self.description = description
+        self.seconds = seconds
+        self.gainDb = gainDb
+        self.take = take
+        self.under = under
+        self.remove = remove
+    }
+
+    public var arguments: [String] {
+        if remove { return ["--remove"] }
+        var arguments = [String]()
+        if let description { arguments += ["--description", description] }
+        if let seconds { arguments += ["--seconds", seconds > 0 ? Self.length(seconds) : "default"] }
+        if let gainDb { arguments += ["--level", gainDb == 0 ? "default" : Self.level(gainDb)] }
+        if let take { arguments += ["--take", take <= 1 ? "default" : String(take)] }
+        if let under { arguments.append(under ? "--under" : "--wait") }
+        return arguments
+    }
+
+    /// `4s`, `2.5s`: how a script writes a length.
+    public static func length(_ seconds: Double) -> String {
+        seconds == seconds.rounded() ? "\(Int(seconds))s" : String(format: "%.1fs", seconds)
+    }
+
+    /// `-6dB`, `+3dB`.
+    public static func level(_ db: Double) -> String {
+        let value = db == db.rounded() ? String(Int(db)) : String(format: "%.1f", db)
+        return (db > 0 ? "+" : "") + value + "dB"
+    }
 }

@@ -6,6 +6,7 @@
 //! ```text
 //! @anna {leise}: „Wir brauchen einen Plan.“     speaker and direction
 //! Das war **genau** das Problem. [600ms]        emphasis and pause
+//! [sfx: heavy door creaks open {4s}]            a sound, on a line of its own
 //! ```
 //!
 //! Every parsed piece remembers its byte position in the source, so an editor
@@ -62,6 +63,184 @@ pub enum Block {
     SceneBreak {
         span: Span,
     },
+    /// Music, ambience or a sound effect, on a line of its own.
+    Sound(SoundMark),
+}
+
+/// What a sound mark asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SoundLayer {
+    /// A bed under the speech until the next music mark or the end of the chapter.
+    Music,
+    /// A second bed (rain, a hall, a crowd) that can run together with music.
+    Ambience,
+    /// A sound at one place.
+    Sfx,
+}
+
+impl SoundLayer {
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Music => "music",
+            Self::Ambience => "ambience",
+            Self::Sfx => "sfx",
+        }
+    }
+
+    #[must_use]
+    pub fn from_word(word: &str) -> Option<Self> {
+        match word.trim().to_lowercase().as_str() {
+            "music" => Some(Self::Music),
+            "ambience" => Some(Self::Ambience),
+            "sfx" => Some(Self::Sfx),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn is_bed(self) -> bool {
+        !matches!(self, Self::Sfx)
+    }
+}
+
+/// `[music: calm piano {60s, -6dB}]`, `[sfx: door creaks ~]`, `[music: stop]`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SoundMark {
+    pub layer: SoundLayer,
+    /// What it should sound like; empty for `stop`.
+    pub description: String,
+    /// `[music: stop]` ends the bed of its layer.
+    pub stop: bool,
+    /// `~`: a sound effect that lies under the next sentence instead of being waited for.
+    pub under: bool,
+    /// Length of the clip (for a bed: of the loop), in seconds.
+    pub seconds: Option<f32>,
+    /// Level relative to the usual level of the layer, in dB.
+    pub gain_db: Option<f32>,
+    /// Version of the sound, 1 for the first.
+    pub take: Option<u32>,
+    /// The whole mark, brackets included.
+    pub span: Span,
+}
+
+impl SoundMark {
+    /// The mark as it is written in a script.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        if self.stop {
+            return format!("[{}: stop]", self.layer.word());
+        }
+        let mut settings = Vec::new();
+        if let Some(seconds) = self.seconds {
+            settings.push(format!("{}s", trim_number(seconds)));
+        }
+        if let Some(gain) = self.gain_db {
+            let sign = if gain > 0.0 { "+" } else { "" };
+            settings.push(format!("{sign}{}dB", trim_number(gain)));
+        }
+        if let Some(take) = self.take.filter(|&t| t > 1) {
+            settings.push(format!("take {take}"));
+        }
+        let mut text = format!("[{}: {}", self.layer.word(), self.description.trim());
+        if !settings.is_empty() {
+            text.push_str(&format!(" {{{}}}", settings.join(", ")));
+        }
+        if self.under {
+            text.push_str(" ~");
+        }
+        text.push(']');
+        text
+    }
+}
+
+fn trim_number(value: f32) -> String {
+    let text = format!("{value:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// Reads the inside of a bracket as a sound mark. `None` when it does not start with
+/// `music:`, `ambience:` or `sfx:`; `Err` with a message when it does but is not valid.
+pub fn parse_sound(inner: &str, span: Span) -> Option<std::result::Result<SoundMark, String>> {
+    let (word, rest) = inner.split_once(':')?;
+    let layer = SoundLayer::from_word(word)?;
+    let mut rest = rest.trim().to_owned();
+    let mut under = false;
+    let mut settings = None;
+    // `~` and `{…}` close the mark, in either order.
+    for _ in 0..2 {
+        if let Some(stripped) = rest.strip_suffix('~') {
+            under = true;
+            rest = stripped.trim_end().to_owned();
+        }
+        if rest.ends_with('}')
+            && let Some(open) = rest.rfind('{')
+        {
+            settings = Some(rest[open + 1..rest.len() - 1].to_owned());
+            rest = rest[..open].trim_end().to_owned();
+        }
+    }
+    let mut mark = SoundMark {
+        layer,
+        description: rest.clone(),
+        stop: rest.eq_ignore_ascii_case("stop"),
+        under,
+        seconds: None,
+        gain_db: None,
+        take: None,
+        span,
+    };
+    if mark.stop {
+        mark.description.clear();
+        if !layer.is_bed() {
+            return Some(Err("only music and ambience can stop".to_owned()));
+        }
+        return Some(Ok(mark));
+    }
+    if mark.description.is_empty() {
+        return Some(Err(format!("[{}: …] needs a description", layer.word())));
+    }
+    if under && layer.is_bed() {
+        return Some(Err(
+            "~ is for sound effects; music and ambience always lie under the speech".to_owned(),
+        ));
+    }
+    for item in settings
+        .iter()
+        .flat_map(|s| s.split(','))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let lower = item.to_lowercase().replace(' ', "");
+        if let Some(number) = lower.strip_suffix("db") {
+            match number.replace(',', ".").parse::<f32>() {
+                Ok(gain) if (-60.0..=20.0).contains(&gain) => mark.gain_db = Some(gain),
+                _ => {
+                    return Some(Err(format!(
+                        "level '{item}' is not between -60dB and +20dB"
+                    )));
+                }
+            }
+        } else if let Some(number) = lower.strip_prefix("take") {
+            match number.parse::<u32>() {
+                Ok(take) if (1..=99).contains(&take) => mark.take = Some(take),
+                _ => return Some(Err(format!("'{item}' is not a take between 1 and 99"))),
+            }
+        } else if let Some(ms) = parse_duration(item) {
+            if !(500..=384_000).contains(&ms) {
+                return Some(Err(format!(
+                    "length '{item}' is not between 0.5 s and 384 s"
+                )));
+            }
+            mark.seconds = Some(ms as f32 / 1000.0);
+        } else {
+            return Some(Err(format!(
+                "unknown setting '{item}' (a length such as 4s, a level such as -6dB, or take 2)"
+            )));
+        }
+    }
+    Some(Ok(mark))
 }
 
 /// Default pauses in milliseconds. Sentence and paragraph follow the settings
@@ -407,7 +586,7 @@ fn line_of(source: &str, offset: usize) -> usize {
 }
 
 /// Splits the front matter off. Returns the YAML text and the body offset.
-pub(crate) fn split_front_matter(source: &str) -> (Option<&str>, usize) {
+pub fn split_front_matter(source: &str) -> (Option<&str>, usize) {
     let bom = if source.starts_with('\u{feff}') { 3 } else { 0 };
     let rest = &source[bom..];
     let Some(after_open) = rest
@@ -579,6 +758,12 @@ impl<'a> Parser<'a> {
                             out.mark(MarkKind::Pause(ms), mark_span);
                             i = close + 1;
                         } else if inner.starts_with('^') {
+                            i = close + 1;
+                        } else if parse_sound(&inner, mark_span).is_some() {
+                            self.warn(
+                                ch.off,
+                                "a sound mark goes on a line of its own; this one is left out",
+                            );
                             i = close + 1;
                         } else if is_tag(&inner) {
                             out.mark(MarkKind::Tag(inner.trim().to_owned()), mark_span);
@@ -956,6 +1141,18 @@ pub fn parse(source: &str) -> Result<Script> {
             });
             continue;
         }
+        if trimmed.starts_with('[')
+            && trimmed.ends_with(']')
+            && !trimmed[1..trimmed.len() - 1].contains(['[', ']'])
+            && let Some(result) = parse_sound(&trimmed[1..trimmed.len() - 1], Span::new(start, end))
+        {
+            parser.flush();
+            match result {
+                Ok(mark) => parser.blocks.push(Block::Sound(mark)),
+                Err(message) => parser.warn(start, format!("{message}; the mark is left out")),
+            }
+            continue;
+        }
         if is_scene_break(trimmed) {
             parser.flush();
             parser.blocks.push(Block::SceneBreak {
@@ -1098,6 +1295,7 @@ mod tests {
                 Block::Paragraph(_) => "p",
                 Block::Pause { .. } => "pause",
                 Block::SceneBreak { .. } => "scene",
+                Block::Sound(_) => "sound",
             })
             .collect();
         assert_eq!(kinds, ["h1", "p", "pause", "scene", "h", "p"]);
@@ -1162,5 +1360,72 @@ mod tests {
         assert_eq!(parse_duration("sic"), None);
         assert_eq!(parse_duration("12"), None);
         assert_eq!(parse_duration("s"), None);
+    }
+
+    #[test]
+    fn sound_marks_on_their_own_line() {
+        let source = "[music: calm piano, warm strings {60s, -6dB}]\n\nText hier.\n\n[sfx: door creaks ~ {take 2}]\n[music: stop]\n\nMehr Text [sfx: knock] hier.\n\n[sfx: {4s}]\n";
+        let script = parse(source).unwrap();
+        let marks: Vec<&SoundMark> = script
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Sound(mark) => Some(mark),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(marks.len(), 3);
+        assert_eq!(marks[0].layer, SoundLayer::Music);
+        assert_eq!(marks[0].description, "calm piano, warm strings");
+        assert_eq!(marks[0].seconds, Some(60.0));
+        assert_eq!(marks[0].gain_db, Some(-6.0));
+        assert_eq!(
+            &source[marks[0].span.start..marks[0].span.end],
+            "[music: calm piano, warm strings {60s, -6dB}]"
+        );
+        assert!(marks[1].under);
+        assert_eq!(marks[1].take, Some(2));
+        assert!(marks[2].stop);
+        // Inside a paragraph the mark is not spoken and not used, and that is said.
+        let text: Vec<&str> = paragraphs(&script)
+            .iter()
+            .map(|p| p.text.as_str())
+            .collect();
+        assert_eq!(text, ["Text hier.", "Mehr Text hier."]);
+        assert!(
+            script
+                .warnings
+                .iter()
+                .any(|w| w.message.contains("line of its own"))
+        );
+        assert!(
+            script
+                .warnings
+                .iter()
+                .any(|w| w.message.contains("needs a description"))
+        );
+    }
+
+    #[test]
+    fn sound_marks_are_written_back_as_read() {
+        for text in [
+            "[music: calm piano {60s, -6dB}]",
+            "[sfx: door creaks {take 2} ~]",
+            "[ambience: rain on a window {+3dB}]",
+            "[music: stop]",
+        ] {
+            let mark = parse_sound(&text[1..text.len() - 1], Span::new(0, 0))
+                .unwrap()
+                .unwrap();
+            assert_eq!(mark.to_text(), text);
+        }
+        assert!(parse_sound("music: x ~", Span::new(0, 0)).unwrap().is_err());
+        assert!(parse_sound("sfx: stop", Span::new(0, 0)).unwrap().is_err());
+        assert!(
+            parse_sound("sfx: x {loud}", Span::new(0, 0))
+                .unwrap()
+                .is_err()
+        );
+        assert!(parse_sound("lacht", Span::new(0, 0)).is_none());
     }
 }

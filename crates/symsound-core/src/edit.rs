@@ -1,4 +1,4 @@
-//! Targeted edits of a script: one pause, one emphasis, one direction.
+//! Targeted edits of a script: one pause, one emphasis, one direction, one sound mark.
 //!
 //! Every function takes the source and returns the new source. Only the bytes
 //! that belong to the edit change, so a script stays the author's file with
@@ -6,7 +6,7 @@
 //! way the plan numbers them: segment 12, word 3.
 
 use crate::plan::{Item, Pause, PauseKind, Plan, Segment};
-use crate::script::{Block, Emphasis, MarkKind, Paragraph, Script, Span};
+use crate::script::{Block, Emphasis, MarkKind, Paragraph, Script, SoundMark, Span};
 use crate::{Error, Result};
 
 fn edit_error(message: impl Into<String>) -> Error {
@@ -384,11 +384,140 @@ pub fn set_cast(source: &str, speaker: &str, voice: Option<&str>) -> Result<Stri
     Ok(splice(source, edits))
 }
 
+/// The sound mark with this number, as the plan counts them.
+fn sound_mark(script: &Script, plan: &Plan, index: usize) -> Result<SoundMark> {
+    let cue = plan.cues().find(|c| c.index == index).ok_or_else(|| {
+        edit_error(format!(
+            "there is no sound mark {index} (the script has {})",
+            plan.cues().count()
+        ))
+    })?;
+    script
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::Sound(mark) if mark.span == cue.span => Some(mark.clone()),
+            _ => None,
+        })
+        .ok_or_else(|| {
+            edit_error("sound mark not found in the script; was the file changed in between?")
+        })
+}
+
+/// What to change in a sound mark. `None` leaves a field as it is; for `seconds`, `gain_db`
+/// and `take`, `Some(None)` goes back to the default.
+#[derive(Clone, Debug, Default)]
+pub struct SoundChange {
+    pub description: Option<String>,
+    pub seconds: Option<Option<f32>>,
+    pub gain_db: Option<Option<f32>>,
+    pub take: Option<Option<u32>>,
+    pub under: Option<bool>,
+    pub remove: bool,
+}
+
+/// Changes one sound mark, or removes it with its line.
+///
+/// # Errors
+/// Returns an error when the mark does not exist or the result is not a valid mark.
+pub fn set_sound(
+    source: &str,
+    script: &Script,
+    plan: &Plan,
+    index: usize,
+    change: &SoundChange,
+) -> Result<String> {
+    let mut mark = sound_mark(script, plan, index)?;
+    if change.remove {
+        let line_start = source[..mark.span.start].rfind('\n').map_or(0, |i| i + 1);
+        let mut end = mark.span.end;
+        // The line and the blank line after it.
+        for _ in 0..2 {
+            if source[end..].starts_with("\r\n") {
+                end += 2;
+            } else if source[end..].starts_with('\n') {
+                end += 1;
+            }
+        }
+        return Ok(splice(
+            source,
+            vec![(Span::new(line_start, end), String::new())],
+        ));
+    }
+    if let Some(description) = &change.description {
+        let description = description.trim();
+        if description.is_empty() || description.contains(['[', ']', '{', '}', '\n']) {
+            return Err(edit_error(
+                "a description cannot be empty or hold brackets, braces or line breaks",
+            ));
+        }
+        mark.stop = description.eq_ignore_ascii_case("stop");
+        mark.description = if mark.stop {
+            String::new()
+        } else {
+            description.to_owned()
+        };
+    }
+    if let Some(seconds) = change.seconds {
+        mark.seconds = seconds;
+    }
+    if let Some(gain) = change.gain_db {
+        mark.gain_db = gain;
+    }
+    if let Some(take) = change.take {
+        mark.take = take;
+    }
+    if let Some(under) = change.under {
+        mark.under = under;
+    }
+    let text = mark.to_text();
+    // The new text must read back as the same kind of mark.
+    match crate::script::parse_sound(&text[1..text.len() - 1], mark.span) {
+        Some(Ok(_)) => Ok(splice(source, vec![(mark.span, text)])),
+        Some(Err(message)) => Err(edit_error(message)),
+        None => Err(edit_error("not a sound mark")),
+    }
+}
+
+/// Puts a new sound mark on a line of its own before the paragraph of a segment, or at the
+/// end of the script when `before_segment` is `None`.
+///
+/// # Errors
+/// Returns an error when the segment does not exist or the mark is not valid.
+pub fn add_sound(
+    source: &str,
+    script: &Script,
+    plan: &Plan,
+    before_segment: Option<usize>,
+    mark: &SoundMark,
+) -> Result<String> {
+    let text = mark.to_text();
+    match crate::script::parse_sound(&text[1..text.len() - 1], mark.span) {
+        Some(Ok(_)) => {}
+        Some(Err(message)) => return Err(edit_error(message)),
+        None => return Err(edit_error("not a sound mark")),
+    }
+    let Some(index) = before_segment else {
+        let mut out = source.trim_end().to_owned();
+        out.push_str(&format!("\n\n{text}\n"));
+        return Ok(out);
+    };
+    let segment = segment(plan, index)?;
+    let para = paragraph(script, segment.span)?;
+    let at = source[..para.span.start].rfind('\n').map_or(0, |i| i + 1);
+    // A heading's `#` stands before its text span; the mark goes before the line.
+    Ok(splice(
+        source,
+        vec![(Span::new(at, at), format!("{text}\n\n"))],
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::Config;
     use crate::plan::Takes;
+    use crate::script::SoundLayer;
     use crate::voice::VoiceBook;
 
     fn load(source: &str) -> (Script, Plan) {
@@ -537,5 +666,66 @@ mod tests {
         assert!(set_cast(source, "an na", Some("yan")).is_err());
         let inline = "---\nvoices:\n  anna:\n    ref: a.wav\n---\n\nText.\n";
         assert!(set_cast(inline, "anna", Some("yan")).is_err());
+    }
+
+    #[test]
+    fn sound_marks_are_changed_added_and_removed_in_place() {
+        let source = "# Prolog\n\n[music: calm piano]\n\nErster Satz.\n\nZweiter Satz.\n";
+        let (script, plan) = load(source);
+        let change = SoundChange {
+            seconds: Some(Some(60.0)),
+            gain_db: Some(Some(-6.0)),
+            ..SoundChange::default()
+        };
+        let edited = set_sound(source, &script, &plan, 1, &change).unwrap();
+        assert_eq!(
+            edited,
+            source.replace("[music: calm piano]", "[music: calm piano {60s, -6dB}]")
+        );
+        let (script2, plan2) = load(&edited);
+        let back = SoundChange {
+            gain_db: Some(None),
+            description: Some("soft strings".to_owned()),
+            ..SoundChange::default()
+        };
+        assert_eq!(
+            set_sound(&edited, &script2, &plan2, 1, &back).unwrap(),
+            source.replace("[music: calm piano]", "[music: soft strings {60s}]")
+        );
+        // A sound effect before the paragraph of segment 3 ("Zweiter Satz.").
+        let door = SoundMark {
+            layer: SoundLayer::Sfx,
+            description: "door creaks".to_owned(),
+            stop: false,
+            under: false,
+            seconds: None,
+            gain_db: None,
+            take: Some(2),
+            span: Span::new(0, 0),
+        };
+        let added = add_sound(source, &script, &plan, Some(3), &door).unwrap();
+        assert_eq!(
+            added,
+            source.replace("Zweiter", "[sfx: door creaks {take 2}]\n\nZweiter")
+        );
+        // Removing takes the line and the blank line after it.
+        let removed = set_sound(
+            source,
+            &script,
+            &plan,
+            1,
+            &SoundChange {
+                remove: true,
+                ..SoundChange::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(removed, "# Prolog\n\nErster Satz.\n\nZweiter Satz.\n");
+        assert!(set_sound(source, &script, &plan, 9, &SoundChange::default()).is_err());
+        let bad = SoundChange {
+            under: Some(true),
+            ..SoundChange::default()
+        };
+        assert!(set_sound(source, &script, &plan, 1, &bad).is_err());
     }
 }

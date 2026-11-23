@@ -28,9 +28,25 @@ struct TrackHeader: View {
                 context.draw(label, at: CGPoint(x: size.width - 7, y: y), anchor: .trailing)
             }
             context.stroke(ticks, with: .color(SymairaTokens.line), lineWidth: 1)
+            for layer in SoundLayer.allCases {
+                let label = Text(Self.short(layer))
+                    .font(Font(SymairaFont.ctFont(size: 9.5, weight: 500, family: .text)))
+                    .foregroundStyle(SymairaTokens.ink3)
+                context.draw(
+                    label, at: CGPoint(x: size.width - 7, y: Lane.soundRowTop(layer) + Lane.soundRow / 2), anchor: .trailing)
+            }
         }
         .frame(width: Self.width, height: Lane.height)
         .accessibilityHidden(true)
+    }
+
+    /// The name of a row of the sound lane, short enough for the head of the track.
+    static func short(_ layer: SoundLayer) -> String {
+        switch layer {
+        case .music: L("Music")
+        case .ambience: L("Amb.")
+        case .sfx: L("SFX")
+        }
     }
 }
 
