@@ -18,7 +18,7 @@ use crate::synth::SynthRequest;
 use crate::voice::LocalVoice;
 use crate::{Error, Result};
 
-pub const PROTOCOL: u64 = 1;
+pub const PROTOCOL: u64 = 2;
 pub const ENGINE_NAME: &str = "symsound-engine";
 
 pub struct EngineClient {
@@ -27,6 +27,17 @@ pub struct EngineClient {
     stdout: BufReader<ChildStdout>,
     next_id: u64,
     pub worker_version: String,
+}
+
+/// One request for music or a sound effect.
+#[derive(Clone, Debug)]
+pub struct ComposeRequest<'a> {
+    pub text: &'a str,
+    pub seconds: f32,
+    pub steps: u32,
+    pub cfg: f32,
+    pub seed: u64,
+    pub out: &'a Path,
 }
 
 /// A word with its position in a clip, in seconds.
@@ -154,7 +165,19 @@ impl EngineClient {
     ///
     /// # Errors
     /// Returns the worker's error message when the request failed.
-    pub fn call(&mut self, mut request: Value) -> Result<Value> {
+    pub fn call(&mut self, request: Value) -> Result<Value> {
+        self.call_with(request, &mut |_| {})
+    }
+
+    /// Like [`Self::call`], handing every progress event to `on_event`.
+    ///
+    /// # Errors
+    /// Returns the worker's error message when the request failed.
+    pub fn call_with(
+        &mut self,
+        mut request: Value,
+        on_event: &mut dyn FnMut(&Value),
+    ) -> Result<Value> {
         let id = self.next_id;
         self.next_id += 1;
         request["id"] = json!(id);
@@ -171,6 +194,7 @@ impl EngineClient {
         loop {
             let reply = self.read_line()?;
             if reply.get("event").is_some() {
+                on_event(&reply);
                 continue;
             }
             if reply.get("id").and_then(Value::as_u64) != Some(id) {
@@ -251,6 +275,36 @@ impl EngineClient {
             "offline": true,
             "out": absolute(out)?,
         }))?;
+        Ok(reply.get("synth_ms").and_then(Value::as_u64).unwrap_or(0))
+    }
+
+    /// Music or a sound effect from a description, as 32 bit float stereo WAV at `out`.
+    /// `progress` gets the fraction while the model is downloaded or loaded. Returns the
+    /// generation time in ms.
+    ///
+    /// # Errors
+    /// Returns the worker's error.
+    pub fn compose(
+        &mut self,
+        request: &ComposeRequest<'_>,
+        progress: &mut dyn FnMut(f64),
+    ) -> Result<u64> {
+        let message = json!({
+            "op": "compose",
+            "engine": crate::sound::ENGINE,
+            "variant": crate::sound::VARIANT,
+            "text": request.text,
+            "seconds": request.seconds,
+            "steps": request.steps,
+            "cfg": request.cfg,
+            "seed": request.seed,
+            "out": absolute(request.out)?,
+        });
+        let reply = self.call_with(message, &mut |event| {
+            if let Some(fraction) = event.get("fraction").and_then(Value::as_f64) {
+                progress(fraction);
+            }
+        })?;
         Ok(reply.get("synth_ms").and_then(Value::as_u64).unwrap_or(0))
     }
 

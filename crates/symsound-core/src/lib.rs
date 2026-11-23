@@ -1,4 +1,5 @@
-//! Symaira Soundworks core: turns a speech script into audio.
+//! Symaira Soundworks core: turns a speech script into audio, and descriptions into music and
+//! sound effects ([`sound`]).
 //!
 //! The pipeline is deliberately linear and every stage has a plain data result:
 //!
@@ -24,6 +25,7 @@ pub mod prepare;
 pub mod provider;
 pub mod render;
 pub mod script;
+pub mod sound;
 pub mod split;
 pub mod synth;
 pub mod verify;

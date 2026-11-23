@@ -1,4 +1,4 @@
-# Engine protocol, version 1
+# Engine protocol, version 2
 
 `symsound` talks to the model worker `symsound-engine` over its standard input
 and output. Each side writes one JSON object per line. Requests are answered
@@ -13,7 +13,7 @@ It keeps a model loaded between requests, so loading is paid once per run.
 The worker prints one line when it is ready:
 
 ```json
-{"event":"ready","protocol":1,"worker_version":"0.2.0"}
+{"event":"ready","protocol":2,"worker_version":"0.4.0"}
 ```
 
 A client that reads another `protocol` number must stop and ask for a rebuild.
@@ -28,6 +28,7 @@ Every request has `op` and may have `id`. The reply repeats both and carries
 | `hello` | none | `protocol`, `worker_version`, `engines`, `ops`, `listeners` |
 | `load` | `engine`, `model_id`, `offline` | `load_ms`, `model_id` |
 | `synth` | see below | `out`, `sample_rate`, `samples`, `audio_seconds`, `synth_ms` |
+| `compose` | see below | `out`, `sample_rate`, `channels`, `samples`, `audio_seconds`, `synth_ms`, `model_id` |
 | `transcribe` | `audio` (absolute path), `language`, `offline`, `listener` | `text`, `audio_seconds`, `listen_ms` |
 | `align` | `audio`, `text`, `language`, `offline` | `words`: list of `text`, `start`, `end` in seconds |
 | `unload` | none | |
@@ -56,6 +57,23 @@ Three ways to use a voice follow from the fields:
 * `ref_audio` plus `prompt_audio` and `prompt_text`: continue the recording. Closest to the reference.
 * `instruct` only: a new voice from a description. Each call gives a different voice, so `symsound voice add --design` records one result and uses it as the reference from then on.
 
+### `compose`
+
+Music or a sound effect from a description (Stable Audio 3). Added in version 2.
+
+| Field | Meaning |
+|---|---|
+| `text` | Description of the sound, in English. Required. |
+| `out` | Absolute path of the WAV file to write: 32 bit float, stereo, 44.1 kHz, written beside the target and renamed. Required. |
+| `engine` | `sa3` (the only engine for sound in this version). |
+| `variant` | `medium-int8` (default). `small-music-int4` is named by speech-swift but not wired there yet. |
+| `seconds` | Length, 0.5 to 384. Default 30. |
+| `steps`, `cfg` | Sampler steps and guidance. Defaults: 8, 1.0 (what the model was distilled for). |
+| `seed` | Number that fixes the random choices. |
+
+The samples are as the model returned them and can exceed full scale; the client sets the
+loudness. The model is downloaded on first use; `progress` events (`"op":"compose"`) report it.
+
 ## Events
 
 While a model loads, the worker may print progress lines. They carry `event`
@@ -65,10 +83,10 @@ and no `id`, and a client skips them:
 {"event":"progress","op":"load","fraction":0.4,"message":"Loading weights"}
 ```
 
-## Two workers
+## Workers
 
 `symsound` starts one worker for speaking and a second one for listening and
-aligning. The speech recogniser lowers MLX's buffer cache for the whole
+aligning, and for `sfx` and `music` a worker of its own that only composes. The speech recogniser lowers MLX's buffer cache for the whole
 process while it is loaded. Measured on 13 November 2026 on an M4 Pro: with both
 models in one process a sentence took 188 s to synthesise, in separate
 processes 5 to 16 s.

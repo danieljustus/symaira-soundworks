@@ -11,7 +11,10 @@ Read `README.md` first. This file only adds what is easy to get wrong.
   what is hashed makes every existing clip unused; say so in the commit message.
 - The Rust workspace forbids `unsafe`. The models live in the Swift worker (`engine/`),
   spoken to over the protocol in `contracts/engine-protocol.md`; change both sides together.
-- Speaking and listening run in two worker processes on purpose (ADR 0001).
+- Speaking and listening run in two worker processes on purpose (ADR 0001); composing music and
+  sound effects (`sfx`, `music`) runs in a third (ADR 0004). Never load two models in one.
+- Sound is stereo at the model's 44.1 kHz and lives in `sound.rs`, outside the mono 48 kHz
+  workspace of speech.
 - No key in a file: `api_key` in the configuration is a secret reference.
 - Interface work follows the Symaira interface guidelines (`symaira-corekit/swift/GUIDELINES.md`,
   pin in `apple/Package.swift`). Every text goes through `L("...")` and gets a German entry in

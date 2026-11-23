@@ -2,13 +2,16 @@
 
 ![Symaira Soundworks](docs/assets/social-preview.png)
 
-Audiobooks, podcasts and speech from text, on this Mac.
+Makes audio from text, on this Mac: audiobooks, podcasts and speech, and the music and sound
+effects around them. It makes sound; it does not play or collect it (that is Symaira Media).
+Formerly Symaira Voice (`symvoice`).
 
 `symsound` turns a text into audio sentence by sentence, with a voice model that runs locally
-(VoxCPM2 on MLX). The app shows the result like an audio editor does, with the script under the
+(VoxCPM2 on MLX), and makes music and sound effects from a description with a second local model
+(Stable Audio 3). The app shows speech like an audio editor does, with the script under the
 track: every pause and every stressed word can be found, heard and changed.
 
-- **Local first.** Speaking, listening back and alignment run on the Mac. A cloud voice
+- **Local first.** Speaking, listening back, alignment and composing run on the Mac. A cloud voice
   (OpenAI-compatible or ElevenLabs) or a language model is used only where a voice or the
   configuration names one, with your own key.
 - **German first, English second.**
@@ -25,8 +28,8 @@ symsound doctor  # says what is in place and what is missing
 ```
 
 Needs Rust (see `rust-toolchain.toml`), Xcode and, for chapter marks, MP3 and M4B, FFmpeg.
-The models are downloaded on first use (about 7 GB: voice 4.6, two listeners 0.7 and 0.6,
-aligner 0.9).
+The models are downloaded on first use (about 7 GB for speech: voice 4.6, two listeners 0.7 and
+0.6, aligner 0.9; about 5 GB for music and sound effects, on the first `sfx` or `music`).
 
 ## Quick start
 
@@ -41,6 +44,10 @@ symsound speak "Guten Morgen. Das ist ein Test." --voice anna -o test.m4a
 # A document becomes a script, the script becomes an audiobook with chapter marks.
 symsound import buch.docx --voice erzaehler      # writes buch.voice.md
 symsound render buch.voice.md                     # writes buch.m4a
+
+# A sound effect, three versions to choose from, and music that loops.
+symsound sfx "heavy wooden castle door creaks open slowly" --seconds 4 --takes 3 -o door.wav
+symsound music "calm piano and warm strings, slow, unobtrusive" --seconds 60 --loop -o bed.m4a
 ```
 
 Rendering can be stopped and started again at any time: every sentence is a clip named by a
@@ -81,6 +88,8 @@ Am Montagmorgen stand das Projekt bereits auf der Kippe.
 | Command | What it does |
 | --- | --- |
 | `speak` | speaks a text right away |
+| `sfx` | makes a sound effect from a description (`--seconds`, `--takes`, `--seed`, `--loop`); wav, m4a or mp3, set to -16 LUFS with peaks below -1 dBFS |
+| `music` | the same for music, 30 s unless `--seconds` says otherwise; `--loop` closes it into a seamless loop |
 | `new` | starts a script, empty or with text from a file or standard input (`--from`) |
 | `import` | turns txt, md, html, docx, rtf, odt, epub or pdf into a script |
 | `prepare` | lets a language model write out numbers and abbreviations (`--expand`) or add directions, stress and pauses (`--direct`); the result is checked against the original |
@@ -148,13 +157,27 @@ minutes per file; the export says when the script does not meet that (`pause: st
 **Voices** lists the library, plays a sample and adds voices. **Import** turns a document into
 a script.
 
+## Music and sound effects
+
+`sfx` and `music` describe the sound in English and get 44.1 kHz stereo back. The same
+description gives the same sound (the seed comes from the description unless `--seed` is given),
+so an agent can reproduce a take it chose. Measured on a MacBook Pro M4 Pro: 3 to 4 s of sound in
+1.2 to 3.9 s, 30 s of music in 5.4 s, plus about 2.5 s to load the model per length; the model needs
+about 7 GB of memory while it runs. `--loop` makes a little more than asked for and crossfades the
+end into the start.
+
+The model is Stable Audio 3 Medium (int8, through speech-swift), under the Stability AI Community
+License: free, also commercially, below USD 1 million of yearly revenue; what it makes belongs to
+you. Why this model, and what was compared: [docs/proposals/0001](docs/proposals/0001-music-and-sound-effects.md).
+Sound marks in scripts (`[music: …]`, `[sfx: …]`) and the app follow in later stages.
+
 ## How it is built
 
 | Part | Language | Job |
 | --- | --- | --- |
 | `crates/symsound-core` | Rust | script, plan, clips, timeline, check, export, edits |
 | `crates/symsound` | Rust | the command line |
-| `engine/` | Swift | worker that keeps the models loaded (MLX), spoken to over JSON lines |
+| `engine/` | Swift | worker that keeps a model loaded (MLX), spoken to over JSON lines; one process each for speaking, listening and composing |
 | `apple/` | Swift | the app (SwiftUI, Symaira design system), a client of the command line |
 
 Decisions are recorded in [docs/adr](docs/adr), what was looked at before building in
@@ -173,6 +196,10 @@ Decisions are recorded in [docs/adr](docs/adr), what was looked at before buildi
   timbre only, which can sound slightly different (`symsound check` says where).
 - Cloud voices (OpenAI-compatible, ElevenLabs) are written against the published interfaces and
   tested for the requests they send, not against the services themselves.
+- Descriptions for `sfx` and `music` are read by an English text encoder; German descriptions
+  are not understood reliably. No sung lyrics.
+- Loudness is set by sample peak, without a limiter: a short, loud hit can stay below the target
+  instead of clipping.
 - The app is not sandboxed ([ADR 0003](docs/adr/0003-app-drives-the-command-line.md)).
 
 ## Development

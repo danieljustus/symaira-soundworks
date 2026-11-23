@@ -134,6 +134,22 @@ three listeners, which sounds alike and passes.
 The script made with the `speech` command had no such check: in its prologue "Rudi ist ..."
 is followed by words that are not in the text, and the bracketed words are missing as well.
 
+## Music and sound effects (November 2026)
+
+Which model, compared how, and the public rankings: [proposals/0001](proposals/0001-music-and-sound-effects.md),
+section 4. Raw clips and scripts: `Dev/evidence/symaira-voice/research-2026-11-23/`. Through
+`symsound` itself (worker 0.4.0, M4 Pro, other work running):
+
+| Measurement | Result |
+| --- | --- |
+| first `compose` after loading, 3 s | 3.9 to 5.8 s |
+| further takes of the same length, 3 to 4 s | 1.2 to 1.7 s |
+| 30 s of music, looped | 5.4 s, 8.1 s for the whole command |
+| loudness of the files, by `symsound` and by FFmpeg's `ebur128` | -16.0 and -16.0, -19.2 and -19.2 LUFS (WAV, M4A); MP3 0.3 LU apart after encoding |
+| jump at the seam of a 30 s loop, against the 99th percentile of steps between samples | 0.013 against 0.039 |
+
+The port builds its transformer for one length, so a new length costs a new load (about 2.5 s).
+
 ## Shared Symaira code
 
 - `symaira-corekit` (Rust): version output, secret references, language model access.

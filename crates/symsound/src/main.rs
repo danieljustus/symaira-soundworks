@@ -1,4 +1,4 @@
-//! `symsound`: audiobooks, podcasts and speech from text.
+//! `symsound`: audiobooks, podcasts, speech, music and sound effects from text.
 //!
 //! Every command prints text for people by default and JSON with `--json`.
 //! The app drives exactly these commands; nothing it does is hidden from the
@@ -33,6 +33,7 @@ macro_rules! out {
     }};
 }
 
+mod compose;
 mod doctor;
 mod voices;
 
@@ -40,7 +41,7 @@ mod voices;
 #[command(
     name = "symsound",
     version,
-    about = "Audiobooks, podcasts and speech from text, on this Mac",
+    about = "Speech, music and sound effects from text, on this Mac",
     max_term_width = 100
 )]
 struct Cli {
@@ -55,6 +56,10 @@ struct Cli {
 enum Command {
     /// Speak a text right away
     Speak(SpeakArgs),
+    /// Make a sound effect from a description (Stable Audio 3, on this Mac)
+    Sfx(compose::SoundArgs),
+    /// Make music from a description, optionally as a seamless loop
+    Music(compose::SoundArgs),
     /// Turn a script into audio: synthesise, check, export
     Render(RenderArgs),
     /// Lay out what is already rendered, without synthesising anything
@@ -1458,6 +1463,8 @@ fn run(cli: &Cli) -> CliResult<()> {
     let json = cli.json;
     match &cli.command {
         Command::Speak(args) => speak_cmd(args, json),
+        Command::Sfx(args) => compose::run(symsound_core::sound::Kind::Sfx, args, json),
+        Command::Music(args) => compose::run(symsound_core::sound::Kind::Music, args, json),
         Command::Render(args) => render_cmd(args, json),
         Command::Layout(args) => layout_cmd(args, json),
         Command::Check(args) => check_cmd(args, json),

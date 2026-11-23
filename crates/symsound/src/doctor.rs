@@ -8,6 +8,7 @@ use serde_json::json;
 use symsound_core::audio::has_tool;
 use symsound_core::config::{self, Config};
 use symsound_core::engine::EngineClient;
+use symsound_core::sound;
 use symsound_core::voice;
 
 use crate::{CliResult, print_json};
@@ -37,7 +38,7 @@ fn finding(
 }
 
 /// Where the local models are cached (same rule as the worker's model loader).
-fn model_cache() -> PathBuf {
+pub(crate) fn model_cache() -> PathBuf {
     let root = std::env::var_os("QWEN3_CACHE_DIR")
         .filter(|v| !v.is_empty())
         .map_or_else(|| config::home().join("Library/Caches"), PathBuf::from);
@@ -119,6 +120,23 @@ pub fn run(json: bool) -> CliResult<()> {
             ));
         }
     }
+
+    let dir = cache.join(sound::MODEL_ID);
+    findings.push(if dir.is_dir() {
+        finding(
+            "model: sound",
+            "ok",
+            format!("{} ({})", dir.display(), sound::LICENSE),
+            None,
+        )
+    } else {
+        finding(
+            "model: sound",
+            "warn",
+            format!("{} is not downloaded ({})", sound::MODEL_ID, sound::LICENSE),
+            Some("`symsound sfx` and `symsound music` download it on first use (about 5 GB)"),
+        )
+    });
 
     for (tool, purpose, needed) in [
         ("afconvert", "audio conversion", true),

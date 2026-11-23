@@ -2,14 +2,15 @@ import AudioCommon
 import Foundation
 import ParakeetASR
 import Qwen3ASR
+import StableAudio3MusicGen
 import VoxCPM2TTS
 
-// Protocol version 1, documented in contracts/engine-protocol.md.
+// Protocol version 2, documented in contracts/engine-protocol.md.
 // One JSON object per line in, one JSON object per line out. Requests are handled
 // strictly in order; the model instance is not safe for concurrent calls.
 
-let protocolVersion = 1
-let workerVersion = "0.3.0"
+let protocolVersion = 2
+let workerVersion = "0.4.0"
 
 // The model libraries may print progress to stdout. The protocol needs stdout
 // clean, so the original stdout moves to a private descriptor and fd 1 is pointed
@@ -49,6 +50,10 @@ final class Worker {
     private var aligner: Qwen3ForcedAligner?
     // Reference clips repeat for every sentence of a voice; decode each file once.
     private var references: [String: [Float]] = [:]
+    // Music and sound effects. The client runs it in a worker of its own, never next to the voice.
+    private var composer: StableAudio3MusicGen?
+    // The port builds its transformer for one latent length, so another length means a new load.
+    private var composerLength = 0
 
     func handle(_ request: [String: Any]) async -> [String: Any] {
         let op = request["op"] as? String ?? ""
@@ -64,8 +69,15 @@ final class Worker {
                     "sample_rate": 48000,
                     "default_model_id": VoxCPM2TTSModel.defaultModelId,
                     "features": ["zero_shot", "voice_design", "clone", "ultimate_clone", "style_instruct", "seed"],
+                ] as [String: Any], [
+                    "id": "sa3",
+                    "sample_rate": 44100,
+                    "channels": 2,
+                    "default_model_id": StableAudio3Variant.mediumInt8.huggingFaceRepoId,
+                    "variants": StableAudio3Variant.allCases.map(\.rawValue),
+                    "features": ["music", "sfx", "seed", "variable_length"],
                 ] as [String: Any]]
-                reply["ops"] = ["hello", "load", "synth", "transcribe", "align", "unload", "shutdown"]
+                reply["ops"] = ["hello", "load", "synth", "compose", "transcribe", "align", "unload", "shutdown"]
                 reply["listeners"] = ["qwen3", "parakeet"]
             case "load":
                 let started = Date()
@@ -78,6 +90,8 @@ final class Worker {
                 for (key, value) in try await transcribe(request) { reply[key] = value }
             case "align":
                 for (key, value) in try await align(request) { reply[key] = value }
+            case "compose":
+                for (key, value) in try await compose(request) { reply[key] = value }
             case "unload":
                 voxcpm2?.unload()
                 voxcpm2 = nil
@@ -87,6 +101,8 @@ final class Worker {
                 secondListener?.unload()
                 secondListener = nil
                 aligner = nil
+                composer = nil
+                composerLength = 0
                 references.removeAll()
             case "shutdown":
                 break
@@ -260,6 +276,83 @@ final class Worker {
             "synth_ms": synthMs,
         ]
     }
+
+    /// Music or a sound effect from a description, written as 32 bit float stereo so the client
+    /// can set the loudness without clipping what the model returned above full scale.
+    private func compose(_ request: [String: Any]) async throws -> [String: Any] {
+        let engine = request["engine"] as? String ?? "sa3"
+        guard engine == "sa3" else { throw EngineError("unsupported engine for compose: \(engine)") }
+        guard let text = request["text"] as? String,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { throw EngineError("compose needs a non-empty text") }
+        guard let out = request["out"] as? String, out.hasPrefix("/") else {
+            throw EngineError("compose needs an absolute out path")
+        }
+        let name = request["variant"] as? String ?? StableAudio3Variant.mediumInt8.rawValue
+        guard let variant = StableAudio3Variant(rawValue: name) else {
+            throw EngineError("unknown variant: \(name)")
+        }
+        let seconds = (request["seconds"] as? NSNumber)?.floatValue ?? 30
+        guard seconds >= 0.5, seconds <= 384 else { throw EngineError("seconds must be between 0.5 and 384") }
+        let length = StableAudio3MusicGen.computeTLat(seconds: seconds)
+        if composer == nil || composer?.variant != variant || composerLength != length {
+            composer = nil
+            log("loading \(variant.huggingFaceRepoId) for \(seconds) s")
+            composer = try await StableAudio3MusicGen.fromPretrained(
+                variant: variant,
+                tLatHint: length,
+                progressHandler: { fraction in
+                    emit(["event": "progress", "op": "compose", "fraction": fraction, "message": "Loading the sound model"])
+                }
+            )
+        }
+        guard let model = composer else { throw EngineError("sound model not loaded") }
+        composerLength = length
+        let params = StableAudio3GenerationParams(
+            seconds: seconds,
+            steps: request["steps"] as? Int ?? 8,
+            cfgScale: (request["cfg"] as? NSNumber)?.floatValue ?? 1.0,
+            seed: (request["seed"] as? NSNumber).map { $0.uint64Value }
+        )
+        let started = Date()
+        let audio = model.generate(prompt: text, params: params)
+        let synthMs = Int(Date().timeIntervalSince(started) * 1000)
+        let frames = min(audio.left.count, audio.right.count)
+        guard frames > 0 else { throw EngineError("model returned no audio") }
+
+        let target = URL(fileURLWithPath: out)
+        let partial = target.appendingPathExtension("partial")
+        try writeFloatStereo(left: audio.left, right: audio.right, sampleRate: 44100, to: partial)
+        _ = try? FileManager.default.removeItem(at: target)
+        try FileManager.default.moveItem(at: partial, to: target)
+        return [
+            "out": out,
+            "sample_rate": 44100,
+            "channels": 2,
+            "samples": frames,
+            "audio_seconds": Double(frames) / 44100,
+            "synth_ms": synthMs,
+            "model_id": variant.huggingFaceRepoId,
+        ]
+    }
+}
+
+/// WAV with IEEE float samples (format 3), interleaved stereo.
+func writeFloatStereo(left: [Float], right: [Float], sampleRate: Int, to url: URL) throws {
+    let frames = min(left.count, right.count)
+    let dataSize = frames * 2 * 4
+    var data = Data(capacity: 44 + dataSize)
+    func u32(_ value: UInt32) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+    func u16(_ value: UInt16) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+    data.append(contentsOf: "RIFF".utf8); u32(UInt32(36 + dataSize)); data.append(contentsOf: "WAVE".utf8)
+    data.append(contentsOf: "fmt ".utf8); u32(16); u16(3); u16(2)
+    u32(UInt32(sampleRate)); u32(UInt32(sampleRate * 8)); u16(8); u16(32)
+    data.append(contentsOf: "data".utf8); u32(UInt32(dataSize))
+    for i in 0..<frames {
+        withUnsafeBytes(of: left[i].bitPattern.littleEndian) { data.append(contentsOf: $0) }
+        withUnsafeBytes(of: right[i].bitPattern.littleEndian) { data.append(contentsOf: $0) }
+    }
+    try data.write(to: url)
 }
 
 let worker = Worker()

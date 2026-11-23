@@ -1,7 +1,8 @@
 # Music and sound effects
 
 > **Status:** accepted 23 November 2026 (Daniel): name Symaira Soundworks, command `symsound`;
-> stages 0 and 1 approved for building, stages 2 to 4 approved as the plan.
+> stages 0 and 1 approved for building, stages 2 to 4 approved as the plan. Stages 0 and 1 are
+> built (`symsound sfx`, `symsound music`).
 > **Depends on:** nothing outside this repository.
 > **Produces:** code in stages; every stage is useful on its own.
 

@@ -1,7 +1,7 @@
 // swift-tools-version: 5.10
 import PackageDescription
 
-// Local model worker for Symaira Soundworks. It keeps the speech model loaded and
+// Local model worker for Symaira Soundworks. It keeps the speech model (or the sound model) loaded and
 // answers requests over newline-delimited JSON on stdin/stdout, so the Rust core
 // never pays the model load per sentence. It also listens to finished clips
 // (speech recognition) and finds word positions (forced alignment).
@@ -19,6 +19,7 @@ let package = Package(
             name: "symsound-engine",
             dependencies: [
                 .product(name: "VoxCPM2TTS", package: "speech-swift"),
+                .product(name: "StableAudio3MusicGen", package: "speech-swift"),
                 .product(name: "Qwen3ASR", package: "speech-swift"),
                 .product(name: "ParakeetASR", package: "speech-swift"),
                 .product(name: "AudioCommon", package: "speech-swift"),
