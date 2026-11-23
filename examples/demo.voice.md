@@ -1,6 +1,6 @@
 ---
 title: Bezugsfertig um drei
-author: Symaira Voice Demo
+author: Symaira Soundworks Demo
 language: de
 voice: yan
 voices:

@@ -1,13 +1,13 @@
-//! `symvoice voice`: the voice library.
+//! `symsound voice`: the voice library.
 
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
 use serde_json::json;
 
-use symvoice_core::config::{self, Config};
-use symvoice_core::voice::{self, VoiceDef};
-use symvoice_core::{Error, audio, script};
+use symsound_core::config::{self, Config};
+use symsound_core::voice::{self, VoiceDef};
+use symsound_core::{Error, audio, script};
 
 use crate::{CliResult, other, print_json};
 
@@ -111,7 +111,7 @@ fn add(args: &AddArgs, json: bool) -> CliResult<()> {
         if let Ok(heard) =
             crate::engine(&config).and_then(|mut ear| ear.transcribe(&target, language, "qwen3"))
         {
-            let check = symvoice_core::verify::compare(&sample, &heard);
+            let check = symsound_core::verify::compare(&sample, &heard);
             if check.errors() > 0 {
                 notes.push(format!(
                     "the reference does not match its text exactly (heard: \"{heard}\"). Run the command again with --force for another attempt."
@@ -176,7 +176,7 @@ fn add(args: &AddArgs, json: bool) -> CliResult<()> {
         for note in &notes {
             out!("note: {note}");
         }
-        out!("Try it: symvoice speak \"Guten Tag, das ist ein Test.\" --voice {name} --play");
+        out!("Try it: symsound speak \"Guten Tag, das ist ein Test.\" --voice {name} --play");
     }
     Ok(())
 }
@@ -205,7 +205,7 @@ fn list(json: bool) -> CliResult<()> {
     if rows.is_empty() {
         out!("No voices yet in {}.", dir.display());
         out!(
-            "Add one: symvoice voice add <name> --ref recording.wav   or   --design \"warm, ruhig\""
+            "Add one: symsound voice add <name> --ref recording.wav   or   --design \"warm, ruhig\""
         );
         return Ok(());
     }

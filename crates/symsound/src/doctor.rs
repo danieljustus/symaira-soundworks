@@ -1,14 +1,14 @@
-//! `symvoice doctor`: is everything in place?
+//! `symsound doctor`: is everything in place?
 
 use std::path::PathBuf;
 
 use serde::Serialize;
 use serde_json::json;
 
-use symvoice_core::audio::has_tool;
-use symvoice_core::config::{self, Config};
-use symvoice_core::engine::EngineClient;
-use symvoice_core::voice;
+use symsound_core::audio::has_tool;
+use symsound_core::config::{self, Config};
+use symsound_core::engine::EngineClient;
+use symsound_core::voice;
 
 use crate::{CliResult, print_json};
 
@@ -148,7 +148,7 @@ pub fn run(json: bool) -> CliResult<()> {
             "voices",
             "warn",
             "the voice library is empty",
-            Some("symvoice voice add <name> --ref recording.wav"),
+            Some("symsound voice add <name> --ref recording.wav"),
         )),
         Ok(names) => {
             let default = config.defaults.voice.clone();
@@ -221,7 +221,7 @@ pub fn run(json: bool) -> CliResult<()> {
             .llm
             .model
             .is_none()
-            .then_some("set [llm] model, or pass --model to `symvoice prepare`"),
+            .then_some("set [llm] model, or pass --model to `symsound prepare`"),
     ));
 
     let failed = findings.iter().filter(|f| f.state == "fail").count();

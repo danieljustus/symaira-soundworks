@@ -1,4 +1,4 @@
-//! User configuration: `~/.config/symvoice/config.toml`.
+//! User configuration: `~/.config/symsound/config.toml`.
 //!
 //! The file never holds a key. `api_key` is a secret reference
 //! (`symvault://path`, `keychain://service/account` or the name of an
@@ -28,7 +28,7 @@ pub struct Config {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EngineConfig {
-    /// Path of the `symvoice-engine` worker. Found automatically when unset.
+    /// Path of the `symsound-engine` worker. Found automatically when unset.
     pub path: Option<PathBuf>,
 }
 
@@ -57,7 +57,7 @@ pub struct ProviderConfig {
     pub model: Option<String>,
 }
 
-/// Language model used by `symvoice prepare`. Local Ollama unless changed.
+/// Language model used by `symsound prepare`. Local Ollama unless changed.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LlmConfig {
@@ -71,16 +71,38 @@ pub struct LlmConfig {
     pub api_key: Option<String>,
 }
 
-/// Directory of the configuration, honouring `SYMVOICE_CONFIG_DIR` and XDG.
+/// A setting from the environment: `SYMSOUND_<name>`, else the name the tool had before it was
+/// renamed, `SYMVOICE_<name>`.
+// ponytail: the SYMVOICE_ fallback is accepted for one version after the renaming; remove it then.
+#[must_use]
+pub fn env_var(name: &str) -> Option<std::ffi::OsString> {
+    ["SYMSOUND_", "SYMVOICE_"]
+        .iter()
+        .find_map(|prefix| std::env::var_os(format!("{prefix}{name}")).filter(|v| !v.is_empty()))
+}
+
+/// Directory of the configuration, honouring `SYMSOUND_CONFIG_DIR` and XDG. A configuration
+/// from before the renaming (`~/.config/symvoice`) is used while the new folder does not exist.
 #[must_use]
 pub fn config_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("SYMVOICE_CONFIG_DIR").filter(|v| !v.is_empty()) {
+    if let Some(dir) = env_var("CONFIG_DIR") {
         return PathBuf::from(dir);
     }
-    if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(dir).join("symvoice");
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| home().join(".config"), PathBuf::from);
+    current_or_former(&base.join("symsound"), &base.join("symvoice"))
+}
+
+/// `current` unless only `former` exists: data written under the old name stays in use and is
+/// never moved behind the user's back.
+#[must_use]
+pub fn current_or_former(current: &Path, former: &Path) -> PathBuf {
+    if !current.exists() && former.is_dir() {
+        former.to_path_buf()
+    } else {
+        current.to_path_buf()
     }
-    home().join(".config").join("symvoice")
 }
 
 #[must_use]
@@ -175,8 +197,20 @@ base_url = "http://127.0.0.1:8080/v1"
     }
 
     #[test]
+    fn former_folder_is_used_until_the_new_one_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let current = dir.path().join("symsound");
+        let former = dir.path().join("symvoice");
+        assert_eq!(current_or_former(&current, &former), current);
+        std::fs::create_dir(&former).unwrap();
+        assert_eq!(current_or_former(&current, &former), former);
+        std::fs::create_dir(&current).unwrap();
+        assert_eq!(current_or_former(&current, &former), current);
+    }
+
+    #[test]
     fn missing_file_is_empty_config() {
-        let config = Config::load_from(Path::new("/nonexistent/symvoice/config.toml")).unwrap();
+        let config = Config::load_from(Path::new("/nonexistent/symsound/config.toml")).unwrap();
         assert!(config.providers.is_empty());
     }
 }

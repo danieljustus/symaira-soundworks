@@ -1,4 +1,4 @@
-//! Symaira Voice core: turns a speech script into audio.
+//! Symaira Soundworks core: turns a speech script into audio.
 //!
 //! The pipeline is deliberately linear and every stage has a plain data result:
 //!

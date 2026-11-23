@@ -1,4 +1,4 @@
-//! Client of the local model worker (`symvoice-engine`).
+//! Client of the local model worker (`symsound-engine`).
 //!
 //! The worker is a separate program because the models run on MLX, which has
 //! no Rust binding. It keeps a model loaded between requests; that is the whole
@@ -19,7 +19,7 @@ use crate::voice::LocalVoice;
 use crate::{Error, Result};
 
 pub const PROTOCOL: u64 = 1;
-pub const ENGINE_NAME: &str = "symvoice-engine";
+pub const ENGINE_NAME: &str = "symsound-engine";
 
 pub struct EngineClient {
     child: Child,
@@ -42,7 +42,7 @@ fn engine_error(message: impl Into<String>) -> Error {
 }
 
 impl EngineClient {
-    /// Finds the worker: `SYMVOICE_ENGINE`, the configuration, next to this
+    /// Finds the worker: `SYMSOUND_ENGINE`, the configuration, next to this
     /// program, its `libexec` directory, then `PATH`.
     ///
     /// # Errors
@@ -50,7 +50,7 @@ impl EngineClient {
     pub fn locate(config: &Config) -> Result<PathBuf> {
         let mut tried = Vec::new();
         let mut candidates: Vec<PathBuf> = Vec::new();
-        if let Some(path) = std::env::var_os("SYMVOICE_ENGINE").filter(|v| !v.is_empty()) {
+        if let Some(path) = crate::config::env_var("ENGINE") {
             candidates.push(PathBuf::from(path));
         }
         if let Some(path) = &config.engine.path {
@@ -60,7 +60,7 @@ impl EngineClient {
             let exe = exe.canonicalize().unwrap_or(exe);
             if let Some(dir) = exe.parent() {
                 candidates.push(dir.join(ENGINE_NAME));
-                candidates.push(dir.join("../libexec/symvoice").join(ENGINE_NAME));
+                candidates.push(dir.join("../libexec/symsound").join(ENGINE_NAME));
             }
         }
         if let Some(paths) = std::env::var_os("PATH") {
@@ -74,7 +74,7 @@ impl EngineClient {
         }
         tried.truncate(4);
         Err(engine_error(format!(
-            "{ENGINE_NAME} not found (tried {}). Build it with `make engine` or set SYMVOICE_ENGINE.",
+            "{ENGINE_NAME} not found (tried {}). Build it with `make engine` or set SYMSOUND_ENGINE.",
             tried.join(", ")
         )))
     }

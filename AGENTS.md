@@ -1,11 +1,11 @@
-# Symaira Voice: notes for agents
+# Symaira Soundworks: notes for agents
 
 Read `README.md` first. This file only adds what is easy to get wrong.
 
 ## Rules
 
 - The command line is the product. The app (`apple/`) holds no audio logic and no script
-  logic: a feature is built in `symvoice-core`, shown by `symvoice --json`, then used by the
+  logic: a feature is built in `symsound-core`, shown by `symsound --json`, then used by the
   app. Do not parse or rewrite scripts in Swift.
 - Clips are named by a hash of everything that decides their sound (`plan.rs`). A change to
   what is hashed makes every existing clip unused; say so in the commit message.
@@ -23,23 +23,23 @@ Read `README.md` first. This file only adds what is easy to get wrong.
 make check         # cargo fmt --check, clippy -D warnings, cargo test
 make engine        # Swift model worker (release)
 make apple-check   # swift test, xcodegen + xcodebuild, texts, interface review
-make install       # symvoice and the worker under ~/.local
+make install       # symsound and the worker under ~/.local
 ```
 
 Builds go through `dev-external` and write outside the repository:
-`Symaira_Dev/builds/symaira-voice/`.
+`Symaira_Dev/builds/symaira-soundworks/`.
 
 ## Trying it without touching the user's voices
 
-`SYMVOICE_CONFIG_DIR` points the tool at another configuration and voice library,
-`SYMVOICE_ENGINE` at a worker that is not installed. The app passes its environment on to the
-tool and takes `-voice_cli_path <symvoice>` and `-voice_last_script <script>` as launch
+`SYMSOUND_CONFIG_DIR` points the tool at another configuration and voice library,
+`SYMSOUND_ENGINE` at a worker that is not installed. The app passes its environment on to the
+tool and takes `-voice_cli_path <symsound>` and `-voice_last_script <script>` as launch
 arguments, so a test copy never needs the settings of the installed one.
 
 ## Tests
 
 - Rust: unit tests next to the code; fixtures are real output, not invented.
 - `apple/Tests/VoiceKitTests`: what the app reads, against a timeline and peaks file that
-  `symvoice render` wrote for `examples/demo.voice.md`.
+  `symsound render` wrote for `examples/demo.voice.md`.
 - `apple/Tests/VoiceAppTests`: the state of the app against a stand-in for the tool
   (open, edit, undo, redo, refusal).

@@ -11,6 +11,7 @@ DerivedData/
 apple/*.xcodeproj/
 
 # Rendered audio and project caches
+*.symsound/
 *.symvoice/
 /out/
 

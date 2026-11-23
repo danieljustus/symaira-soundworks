@@ -25,7 +25,7 @@ func emit(_ object: [String: Any]) {
 }
 
 func log(_ message: String) {
-    FileHandle.standardError.write(Data(("[symvoice-engine] " + message + "\n").utf8))
+    FileHandle.standardError.write(Data(("[symsound-engine] " + message + "\n").utf8))
 }
 
 struct EngineError: Error, CustomStringConvertible {

@@ -685,7 +685,7 @@ pub fn build<'a>(
         .ok_or_else(|| {
             Error::Other(
                 "no voice set. Add `voice: <name>` to the front matter, set [defaults] voice in the configuration, or \
-                 pass --voice. `symvoice voice list` shows the library."
+                 pass --voice. `symsound voice list` shows the library."
                     .to_owned(),
             )
         })?;

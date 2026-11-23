@@ -6,7 +6,7 @@ import VoiceKit
 // Screen card (GUIDELINES section 2)
 // Destination: Studio, the first of three (Studio, Voices, Import).
 // Job: turn the open script into audio. Primary action: Render.
-// Data: `symvoice layout` for the overview, then timeline.json, mix.pk and mix.wav of the open
+// Data: `symsound layout` for the overview, then timeline.json, mix.pk and mix.wav of the open
 //       chapter from the workspace next to the script. Read again after every edit and render.
 // States: no tool (error with the way to Settings), no script (empty with Create Script and
 //         Open Script), reading (loading), script cannot be laid out (Edit Text or Retry),
@@ -38,7 +38,7 @@ struct StudioPage: View {
             if model.client == nil {
                 SymairaPageEmpty(
                     icon: .warning, title: L("Command Line Tool Not Found"),
-                    message: L("Symaira Voice works through the symvoice command line tool. Install it with make install, or set its path in Settings.")
+                    message: L("Symaira Soundworks works through the symsound command line tool. Install it with make install, or set its path in Settings.")
                 ) {
                     Button(L("Open Settings")) { openSettings() }
                         .symairaButtonStyle(.primary)

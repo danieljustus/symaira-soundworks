@@ -1,7 +1,7 @@
 //! Voices: who speaks, and through which engine.
 //!
 //! A voice is defined inline in a script's front matter or once in the voice
-//! library (`~/.config/symvoice/voices/<name>/voice.toml`) and then used by
+//! library (`~/.config/symsound/voices/<name>/voice.toml`) and then used by
 //! name. A local voice is a reference recording, ideally with its transcript.
 
 use std::collections::BTreeMap;
@@ -280,7 +280,7 @@ pub fn resolve(key: &str, def: &VoiceDef, base: &Path, config: &Config) -> Resul
             return Err(voice_error(
                 key,
                 "a local voice needs `ref:` (a reference recording). To create a voice from a description, run \
-                 `symvoice voice add <name> --design \"…\"` once and use it by name.",
+                 `symsound voice add <name> --design \"…\"` once and use it by name.",
             ));
         };
         let reference = base.join(reference);
@@ -360,7 +360,7 @@ pub fn load_library_def(name: &str, voices_dir: &Path) -> Result<(VoiceDef, Path
             voice_error(
                 name,
                 format!(
-                    "not in the voice library ({}). List voices with `symvoice voice list`.",
+                    "not in the voice library ({}). List voices with `symsound voice list`.",
                     voices_dir.display()
                 ),
             )

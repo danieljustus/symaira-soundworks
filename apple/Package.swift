@@ -1,10 +1,10 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// Swift packages of the Symaira Voice app. The app target in project.yml stays thin: what the
+// Swift packages of the Symaira Soundworks app. The app target in project.yml stays thin: what the
 // command line tells the app (VoiceKit) is tested without a window, the screens live in VoiceApp.
 let package = Package(
-    name: "SymairaVoicePackages",
+    name: "SymairaSoundworksPackages",
     defaultLocalization: "en",
     platforms: [.macOS(.v15)],
     products: [
@@ -32,7 +32,7 @@ let package = Package(
         .testTarget(
             name: "VoiceKitTests",
             dependencies: ["VoiceKit"],
-            // A timeline and its peaks as `symvoice render` wrote them for examples/demo.voice.md.
+            // A timeline and its peaks as `symsound render` wrote them for examples/demo.voice.md.
             resources: [.copy("Fixtures")]
         ),
     ]

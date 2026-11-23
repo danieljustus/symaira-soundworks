@@ -2,7 +2,7 @@ import Foundation
 import SymairaCLIRunner
 import SymairaToolKit
 
-public enum SymvoiceError: Error, LocalizedError, Equatable {
+public enum SymsoundError: Error, LocalizedError, Equatable {
     /// The command line tool said why it could not do it.
     case failed(String)
     /// The answer was not what this version of the app understands.
@@ -11,16 +11,16 @@ public enum SymvoiceError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .failed(let message): message
-        case .unreadable(let detail): "symvoice answered in an unexpected way: \(detail)"
+        case .unreadable(let detail): "symsound answered in an unexpected way: \(detail)"
         }
     }
 }
 
-/// Drives the `symvoice` command line tool. Everything the app does goes through here, so the
+/// Drives the `symsound` command line tool. Everything the app does goes through here, so the
 /// app can do nothing the command line cannot.
-public struct SymvoiceClient: Sendable {
+public struct SymsoundClient: Sendable {
     public var executable: URL
-    /// Extra environment for the tool, e.g. `SYMVOICE_CONFIG_DIR` in tests.
+    /// Extra environment for the tool, e.g. `SYMSOUND_CONFIG_DIR` in tests.
     public var environment: [String: String]
 
     public init(executable: URL, environment: [String: String] = [:]) {
@@ -35,7 +35,9 @@ public struct SymvoiceClient: Sendable {
             userOverride: override.flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) },
             extraDirectories: ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"])
         // A tool the user built into their own home is not signed by anyone: accept it.
-        return locator.locate("symvoice", allowUnverified: true)?.url
+        // `symvoice` is the name before the renaming, accepted for one version.
+        return (locator.locate("symsound", allowUnverified: true)
+            ?? locator.locate("symvoice", allowUnverified: true))?.url
     }
 
     // MARK: Reading
@@ -49,7 +51,7 @@ public struct SymvoiceClient: Sendable {
     /// Timeline, peaks and audio of one chapter, read from the workspace.
     public func chapter(_ chapter: ChapterInfo, in info: RenderInfo) throws -> LoadedChapter {
         let dir = URL(fileURLWithPath: info.workspace).appendingPathComponent(chapter.dir)
-        let timeline = try JSONDecoder.symvoice.decode(
+        let timeline = try JSONDecoder.symsound.decode(
             Timeline.self, from: Data(contentsOf: dir.appendingPathComponent("timeline.json")))
         let peaks = try Peaks(data: Data(contentsOf: dir.appendingPathComponent(timeline.peaks)))
         return LoadedChapter(timeline: timeline, peaks: peaks, mix: dir.appendingPathComponent(timeline.mix))
@@ -149,7 +151,7 @@ public struct SymvoiceClient: Sendable {
     /// nothing asynchronous runs any more.
     public func writeNow(script: URL, text: String) throws {
         let file = FileManager.default.temporaryDirectory
-            .appendingPathComponent("symaira-voice-\(UUID().uuidString).txt")
+            .appendingPathComponent("symaira-soundworks-\(UUID().uuidString).txt")
         try Data(text.utf8).write(to: file, options: .atomic)
         defer { try? FileManager.default.removeItem(at: file) }
         let process = Process()
@@ -171,7 +173,7 @@ public struct SymvoiceClient: Sendable {
     /// Hands text to the tool through a file of its own, removed afterwards.
     private func withTextFile<T>(_ text: String, _ body: (URL) async throws -> T) async throws -> T {
         let file = FileManager.default.temporaryDirectory
-            .appendingPathComponent("symaira-voice-\(UUID().uuidString).txt")
+            .appendingPathComponent("symaira-soundworks-\(UUID().uuidString).txt")
         try Data(text.utf8).write(to: file, options: .atomic)
         defer { try? FileManager.default.removeItem(at: file) }
         return try await body(file)
@@ -228,19 +230,19 @@ public struct SymvoiceClient: Sendable {
         // The answer is the last line; a render prints events before it.
         let line = result.stdout.split(separator: UInt8(ascii: "\n")).last ?? Data()
         do {
-            return try JSONDecoder.symvoice.decode(type, from: line)
+            return try JSONDecoder.symsound.decode(type, from: line)
         } catch {
-            throw SymvoiceError.unreadable(String(describing: error))
+            throw SymsoundError.unreadable(String(describing: error))
         }
     }
 
-    static func failure(stdout: Data, stderr: String, code: Int32) -> SymvoiceError {
+    static func failure(stdout: Data, stderr: String, code: Int32) -> SymsoundError {
         let line = stdout.split(separator: UInt8(ascii: "\n")).last ?? Data()
-        if let failure = try? JSONDecoder.symvoice.decode(Failure.self, from: line) {
+        if let failure = try? JSONDecoder.symsound.decode(Failure.self, from: line) {
             return .failed(failure.error)
         }
         let text = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-        return .failed(text.isEmpty ? "symvoice stopped with exit code \(code)" : text)
+        return .failed(text.isEmpty ? "symsound stopped with exit code \(code)" : text)
     }
 
     private final class Running: @unchecked Sendable {
@@ -264,11 +266,11 @@ public struct SymvoiceClient: Sendable {
                     try running.process.run()
                     var sawError = false
                     for try await line in output.fileHandleForReading.bytes.lines {
-                        guard let event = try? JSONDecoder.symvoice.decode(RenderEvent.self, from: Data(line.utf8))
+                        guard let event = try? JSONDecoder.symsound.decode(RenderEvent.self, from: Data(line.utf8))
                         else { continue }
                         if case .error(let message) = event {
                             sawError = true
-                            continuation.finish(throwing: SymvoiceError.failed(message))
+                            continuation.finish(throwing: SymsoundError.failed(message))
                         } else {
                             continuation.yield(event)
                         }

@@ -19,7 +19,7 @@ struct SettingsView: View {
                 }
                 SymairaFormSection(
                     L("Command Line Tool"),
-                    footer: L("The app does all its work through symvoice. Leave the path empty to find it in the app, in ~/.local/bin or through Homebrew.")
+                    footer: L("The app does all its work through symsound. Leave the path empty to find it in the app, in ~/.local/bin or through Homebrew.")
                 ) {
                     SymairaFormRow(
                         L("Path"), description: model.client?.executable.path ?? L("Not found.")
@@ -30,7 +30,7 @@ struct SettingsView: View {
                             .onSubmit { model.locateTool() }
                     }
                 }
-                SymairaFormSection(L("Setup"), footer: L("What symvoice doctor reports about models, tools and voices.")) {
+                SymairaFormSection(L("Setup"), footer: L("What symsound doctor reports about models, tools and voices.")) {
                     if let doctor = model.doctor {
                         ForEach(Array(doctor.findings.enumerated()), id: \.offset) { index, finding in
                             if index > 0 { SymairaFormDivider() }
@@ -39,7 +39,7 @@ struct SettingsView: View {
                             }
                         }
                     } else if model.client == nil {
-                        SymairaNotice(message: L("The symvoice command line tool was not found. Set its path in Settings."), tone: .critical)
+                        SymairaNotice(message: L("The symsound command line tool was not found. Set its path in Settings."), tone: .critical)
                     } else {
                         SymairaLoadingState(L("Checking setup…"))
                     }

@@ -1,13 +1,13 @@
-# Xcode project of the Symaira Voice app. Generate with `xcodegen generate` in apple/
+# Xcode project of the Symaira Soundworks app. Generate with `xcodegen generate` in apple/
 # (make apple-build does it). Logic and screens live in the Swift package next to this file; the
 # app target stays thin.
-name: SymairaVoice
+name: SymairaSoundworks
 options:
   minimumXcodeGenVersion: 2.42.0
   deploymentTarget:
     macOS: "15.0"
 packages:
-  SymairaVoicePackages:
+  SymairaSoundworksPackages:
     path: .
 settings:
   base:
@@ -19,27 +19,27 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     ENABLE_HARDENED_RUNTIME: YES
 targets:
-  SymairaVoice:
+  SymairaSoundworks:
     type: application
     platform: macOS
     sources:
-      - path: App/SymairaVoice
+      - path: App/SymairaSoundworks
       # Approved K1v2 Voice icon (2026-11-18): Symaira S with a waveform glyph.
       # Rendered by the shared K1v2 pipeline; replace the whole package, never redraw it here.
       - path: App/AppIcon.icon
     dependencies:
-      - package: SymairaVoicePackages
+      - package: SymairaSoundworksPackages
         product: VoiceApp
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.symaira.voice
-        PRODUCT_NAME: Symaira Voice
+        PRODUCT_BUNDLE_IDENTIFIER: com.symaira.soundworks
+        PRODUCT_NAME: Symaira Soundworks
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.music
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
-      path: App/SymairaVoice/Info.plist
+      path: App/SymairaSoundworks/Info.plist
       properties:
-        CFBundleDisplayName: Symaira Voice
+        CFBundleDisplayName: Symaira Soundworks
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, de]
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
@@ -47,5 +47,5 @@ targets:
         LSApplicationCategoryType: public.app-category.music
         CFBundleIconName: AppIcon
         ITSAppUsesNonExemptEncryption: false
-        # The app is not sandboxed (docs/adr/0003): it starts the symvoice tool, which writes its
-        # workspace next to the script and keeps voices under ~/.config/symvoice.
+        # The app is not sandboxed (docs/adr/0003): it starts the symsound tool, which writes its
+        # workspace next to the script and keeps voices under ~/.config/symsound.

@@ -1,6 +1,6 @@
 [package]
-name = "symvoice-core"
-description = "Symaira Voice core: speech script format, sentence planning, text normalisation and audio assembly"
+name = "symsound-core"
+description = "Symaira Soundworks core: speech script format, sentence planning, text normalisation and audio assembly"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

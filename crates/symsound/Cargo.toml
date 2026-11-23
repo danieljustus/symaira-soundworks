@@ -1,6 +1,6 @@
 [package]
-name = "symvoice"
-description = "Symaira Voice: audiobooks, podcasts and speech from text, on this Mac"
+name = "symsound"
+description = "Symaira Soundworks: audiobooks, podcasts and speech from text, on this Mac"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,11 +8,11 @@ license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "symvoice"
+name = "symsound"
 path = "src/main.rs"
 
 [dependencies]
-symvoice-core.workspace = true
+symsound-core.workspace = true
 symaira-core-version.workspace = true
 clap.workspace = true
 serde.workspace = true

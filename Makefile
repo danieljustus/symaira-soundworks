@@ -1,6 +1,6 @@
 DEV := /Users/daniel/.local/bin/dev-external
 # Build output lives outside the repository (see Dev/Verwaltung/ABLAGEREGELN.md).
-BUILDS := /Volumes/1TB_NVMe_SN850X/Dev/Symaira_Dev/builds/symaira-voice
+BUILDS := /Volumes/1TB_NVMe_SN850X/Dev/Symaira_Dev/builds/symaira-soundworks
 ENGINE_OUT := $(BUILDS)/engine/.build/out/Products/Release
 PREFIX ?= $(HOME)/.local
 
@@ -25,10 +25,10 @@ check: lint test
 engine:
 	$(DEV) swift build -c release --package-path engine
 
-# CLI and worker under $(PREFIX): bin/symvoice and libexec/symvoice/.
+# CLI and worker under $(PREFIX): bin/symsound and libexec/symsound/.
 install: engine
-	$(DEV) cargo build --release -p symvoice
-	scripts/install.sh "$(PREFIX)" "$(BUILDS)/target/release/symvoice" "$(ENGINE_OUT)"
+	$(DEV) cargo build --release -p symsound
+	scripts/install.sh "$(PREFIX)" "$(BUILDS)/target/release/symsound" "$(ENGINE_OUT)"
 
 # The app: package tests, generated Xcode project, build, interface review.
 APPLE_BUILDS := $(BUILDS)/apple
@@ -39,7 +39,7 @@ apple-test:
 
 apple-build:
 	cd apple && xcodegen generate --quiet
-	$(DEV) xcodebuild -project apple/SymairaVoice.xcodeproj -scheme SymairaVoice -configuration Debug \
+	$(DEV) xcodebuild -project apple/SymairaSoundworks.xcodeproj -scheme SymairaSoundworks -configuration Debug \
 		-derivedDataPath $(APPLE_BUILDS)/DerivedData -clonedSourcePackagesDirPath $(APPLE_BUILDS)/SourcePackages \
 		-quiet build
 
@@ -47,14 +47,14 @@ apple-check: apple-test apple-build
 	python3 -I scripts/check-strings.py
 	python3 -I $(GUI_REVIEW) --fail-on error apple/Sources apple/App
 
-# The app in release configuration, copied to $(APP_DIR). It finds symvoice in ~/.local/bin,
+# The app in release configuration, copied to $(APP_DIR). It finds symsound in ~/.local/bin,
 # so run `make install` as well.
 APP_DIR ?= /Applications
-APP_NAME := Symaira Voice.app
+APP_NAME := Symaira Soundworks.app
 
 apple-install:
 	cd apple && xcodegen generate --quiet
-	$(DEV) xcodebuild -project apple/SymairaVoice.xcodeproj -scheme SymairaVoice -configuration Release \
+	$(DEV) xcodebuild -project apple/SymairaSoundworks.xcodeproj -scheme SymairaSoundworks -configuration Release \
 		-derivedDataPath $(APPLE_BUILDS)/DerivedData -clonedSourcePackagesDirPath $(APPLE_BUILDS)/SourcePackages \
 		-quiet build
 	mkdir -p "$(APP_DIR)"

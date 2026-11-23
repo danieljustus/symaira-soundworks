@@ -7,8 +7,8 @@ import VoiceKit
 // Destination: Studio, its text mode.
 // Job: write a script from nothing, or paste text in, and give every speaker a voice.
 // Primary action: Save and Render.
-// Data: the script file as text; `symvoice write` saves it (and refuses what is not a script),
-//       `symvoice cast` lists the speakers, `symvoice edit cast` gives one a voice.
+// Data: the script file as text; `symsound write` saves it (and refuses what is not a script),
+//       `symsound cast` lists the speakers, `symsound edit cast` gives one a voice.
 // States: saved, saving shortly after typing stops, refused (notice with the reason).
 // Density: the text over the full height, speakers and a short format guide beside it.
 // Platform: macOS. Keys: ⌘S saves; ⌘Return (Studio menu) saves and renders.

@@ -55,7 +55,7 @@ enum Preference {
     static let zoom = "voice_zoom"
 }
 
-/// State of the app. It keeps no audio logic of its own: every change goes to `symvoice`, and
+/// State of the app. It keeps no audio logic of its own: every change goes to `symsound`, and
 /// what the window shows is what the tool wrote into the workspace.
 @MainActor
 @Observable
@@ -63,7 +63,7 @@ public final class AppModel {
     var destination: Destination = .studio
 
     /// Absent when the command line tool was not found.
-    private(set) var client: SymvoiceClient?
+    private(set) var client: SymsoundClient?
     private(set) var doctor: DoctorReport?
 
     private(set) var script: URL?
@@ -141,10 +141,10 @@ public final class AppModel {
         }
     }
 
-    /// Looks for `symvoice` again, e.g. after the path in the settings changed.
+    /// Looks for `symsound` again, e.g. after the path in the settings changed.
     func locateTool() {
-        client = SymvoiceClient.locate(override: defaults.string(forKey: Preference.toolPath))
-            .map { SymvoiceClient(executable: $0) }
+        client = SymsoundClient.locate(override: defaults.string(forKey: Preference.toolPath))
+            .map { SymsoundClient(executable: $0) }
         doctor = nil
         guard let client else { return }
         Task {
@@ -155,7 +155,7 @@ public final class AppModel {
 
     func loadVoices() async {
         guard let client else {
-            voices = .failed(L("The symvoice command line tool was not found. Set its path in Settings."))
+            voices = .failed(L("The symsound command line tool was not found. Set its path in Settings."))
             return
         }
         if case .loaded = voices {} else { voices = .loading }
@@ -200,7 +200,7 @@ public final class AppModel {
 
     /// Starts a script at a place the user chooses and opens it. Returns what went wrong, if anything.
     func createScript(at url: URL, title: String, voice: String?, text: String) async -> String? {
-        guard let client else { return L("The symvoice command line tool was not found. Set its path in Settings.") }
+        guard let client else { return L("The symsound command line tool was not found. Set its path in Settings.") }
         do {
             // The save panel has already asked whether to replace an existing file.
             let script = try await client.newScript(
@@ -553,7 +553,7 @@ public final class AppModel {
     /// Sends one change to the script and shows the result. The script as it was goes onto the
     /// undo stack, so ⌘Z takes any edit back.
     private func edit(
-        wholeScript: Bool = false, _ change: @escaping @Sendable (SymvoiceClient, URL) async throws -> Void
+        wholeScript: Bool = false, _ change: @escaping @Sendable (SymsoundClient, URL) async throws -> Void
     ) {
         guard let client, let script, !isApplying, !isRendering else { return }
         isApplying = true
@@ -705,7 +705,7 @@ public final class AppModel {
 
     /// Makes a script from a document and opens it. Returns what went wrong, if anything.
     func importDocument(_ document: URL, voice: String?, expand: Bool, direct: Bool) async -> String? {
-        guard let client else { return L("The symvoice command line tool was not found. Set its path in Settings.") }
+        guard let client else { return L("The symsound command line tool was not found. Set its path in Settings.") }
         do {
             let script = try await client.importDocument(document, voice: voice, replace: true)
             if expand || direct {
@@ -719,7 +719,7 @@ public final class AppModel {
     }
 
     func addVoice(name: String, recording: URL?, design: String?, language: String) async -> String? {
-        guard let client else { return L("The symvoice command line tool was not found. Set its path in Settings.") }
+        guard let client else { return L("The symsound command line tool was not found. Set its path in Settings.") }
         do {
             try await client.addVoice(name: name, recording: recording, design: design, language: language)
             await loadVoices()
@@ -731,10 +731,10 @@ public final class AppModel {
 
     /// Speaks a sample with a voice and returns the file.
     func sample(of voice: VoiceEntry) async throws -> URL {
-        guard let client else { throw SymvoiceError.failed(L("The symvoice command line tool was not found. Set its path in Settings.")) }
+        guard let client else { throw SymsoundError.failed(L("The symsound command line tool was not found. Set its path in Settings.")) }
         let english = voice.language == "en"
         let output = FileManager.default.temporaryDirectory
-            .appendingPathComponent("symaira-voice-sample-\(voice.name).wav")
+            .appendingPathComponent("symaira-soundworks-sample-\(voice.name).wav")
         try await client.speak(
             english
                 ? "Good morning. This is how this voice sounds, calm and clear."

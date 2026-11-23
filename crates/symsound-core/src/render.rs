@@ -1,6 +1,6 @@
 //! Rendering: synthesise what is missing, check it, lay out the timeline.
 //!
-//! A workspace is a directory next to the script (`<name>.symvoice/`):
+//! A workspace is a directory next to the script (`<name>.symsound/`):
 //!
 //! ```text
 //! clips/<key>.wav      one immutable clip per segment, with <key>.json beside it
@@ -38,7 +38,8 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// The workspace that belongs to a script: `buch.voice.md` gets `buch.symvoice/`.
+    /// The workspace that belongs to a script: `buch.voice.md` gets `buch.symsound/`, or the
+    /// `buch.symvoice/` an earlier version made, so its clips are not rendered again.
     #[must_use]
     pub fn for_script(script: &Path) -> Self {
         let name = script
@@ -50,7 +51,10 @@ impl Workspace {
             .find_map(|ext| name.strip_suffix(ext))
             .unwrap_or(name);
         Self {
-            root: script.with_file_name(format!("{stem}.symvoice")),
+            root: crate::config::current_or_former(
+                &script.with_file_name(format!("{stem}.symsound")),
+                &script.with_file_name(format!("{stem}.symvoice")),
+            ),
         }
     }
 
@@ -1021,7 +1025,7 @@ pub(crate) mod tests {
     fn renders_resumes_and_reuses_clips() {
         let tmp = tempfile::tempdir().unwrap();
         let (_, plan, ws) = fixture(tmp.path(), SOURCE);
-        assert_eq!(ws.root().file_name().unwrap(), "buch.symvoice");
+        assert_eq!(ws.root().file_name().unwrap(), "buch.symsound");
         let mut tone = Tone::new();
         let mut events = Vec::new();
         let project = render(&plan, &ws, &mut tone, &RenderOptions::default(), &mut |e| {

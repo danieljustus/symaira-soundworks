@@ -4,7 +4,7 @@ A speech script is a Markdown file, usually named `<title>.voice.md`. Plain pros
 mark is a valid script: headings become chapters, paragraphs are spoken sentence by sentence
 with the usual pauses. Marks are added only where the delivery should differ.
 
-`symvoice check <script>` shows what a script will become, with warnings for marks that the
+`symsound check <script>` shows what a script will become, with warnings for marks that the
 chosen voice cannot act on.
 
 ## Head
@@ -112,5 +112,5 @@ It had to be writable by hand, by a language model and by the app, and stay read
 SSML is none of the three for prose. Speech Markdown and Fountain were the closest relatives
 ([research.md](research.md)); this format keeps their best ideas (Markdown emphasis, bracketed
 pauses, a speaker at the start of a paragraph) and adds positions: every mark remembers its
-place in the file, so `symvoice edit` and the app change one pause or one stress without
+place in the file, so `symsound edit` and the app change one pause or one stress without
 rewriting anything else.

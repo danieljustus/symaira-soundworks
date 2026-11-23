@@ -65,7 +65,7 @@ public enum Level {
     public static func clips(db: Double) -> Bool { db.isFinite && db > -0.3 }
 }
 
-/// What `symvoice export` is asked to write.
+/// What `symsound export` is asked to write.
 public struct ExportOptions: Equatable, Sendable {
     public enum Format: String, CaseIterable, Sendable {
         case m4a, m4b, mp3, wav
@@ -93,7 +93,7 @@ public struct ExportOptions: Equatable, Sendable {
 
     public init() {}
 
-    /// Arguments after `symvoice --json`.
+    /// Arguments after `symsound --json`.
     public func arguments(script: URL, output: URL) -> [String] {
         var arguments = ["export", script.path, "--output", output.path, "--format", format.rawValue]
         if format.takesBitrate { arguments += ["--bitrate", String(bitrate)] }

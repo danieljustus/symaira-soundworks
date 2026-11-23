@@ -4,7 +4,7 @@ import Testing
 @testable import VoiceApp
 @testable import VoiceKit
 
-/// A stand-in for `symvoice` that answers the commands the app sends: `layout` with a prepared
+/// A stand-in for `symsound` that answers the commands the app sends: `layout` with a prepared
 /// answer, `edit pause` by writing the length into the script, `write` by copying the text
 /// (refusing text with BAD in it), `cast` with one speaker who has no voice yet. It lets the state of the app be
 /// tested without a voice model.
@@ -15,10 +15,10 @@ private struct Stage {
     let original = "Eins. Zwei.\n"
 
     init() throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("symaira-voice-\(UUID().uuidString)")
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("symaira-soundworks-\(UUID().uuidString)")
         script = dir.appendingPathComponent("book.voice.md")
-        let chapter = dir.appendingPathComponent("book.symvoice/chapters/001")
-        let second = dir.appendingPathComponent("book.symvoice/chapters/002")
+        let chapter = dir.appendingPathComponent("book.symsound/chapters/001")
+        let second = dir.appendingPathComponent("book.symsound/chapters/002")
         try FileManager.default.createDirectory(at: chapter, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
         try original.write(to: script, atomically: true, encoding: .utf8)
@@ -47,7 +47,7 @@ private struct Stage {
         """.write(to: second.appendingPathComponent("timeline.json"), atomically: true, encoding: .utf8)
 
         try """
-        {"result":"layout","render":{"script":"\(script.path)","workspace":"\(dir.path)/book.symvoice",
+        {"result":"layout","render":{"script":"\(script.path)","workspace":"\(dir.path)/book.symsound",
          "project":{"schema":1,"title":"Buch","language":"de","seconds":1.2,"counts":\(counts),
           "chapters":[{"index":0,"title":"Eins","dir":"chapters/001","samples":57600,"seconds":1.2,"counts":\(counts)},
            {"index":1,"title":"Zwei","dir":"chapters/002","samples":48000,"seconds":1.0,"counts":\(counts)}],
@@ -55,7 +55,7 @@ private struct Stage {
         """.replacingOccurrences(of: "\n", with: " ")
             .write(to: dir.appendingPathComponent("layout.json"), atomically: true, encoding: .utf8)
 
-        let tool = dir.appendingPathComponent("symvoice")
+        let tool = dir.appendingPathComponent("symsound")
         try """
         #!/bin/bash
         here="$(cd "$(dirname "$0")" && pwd)"
@@ -73,7 +73,7 @@ private struct Stage {
         """.write(to: tool, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
 
-        let suite = "symaira-voice-tests-\(UUID().uuidString)"
+        let suite = "symaira-soundworks-tests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suite)!
         defaults.set(tool.path, forKey: Preference.toolPath)
         defaults.set(script.path, forKey: Preference.lastScript)
@@ -170,8 +170,8 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
 
 @MainActor
 @Test func withoutTheToolNothingPretendsToWork() async throws {
-    let defaults = UserDefaults(suiteName: "symaira-voice-tests-\(UUID().uuidString)")!
-    defaults.set("/nonexistent/symvoice", forKey: Preference.toolPath)
+    let defaults = UserDefaults(suiteName: "symaira-soundworks-tests-\(UUID().uuidString)")!
+    defaults.set("/nonexistent/symsound", forKey: Preference.toolPath)
     let model = AppModel(defaults: defaults)
     model.start()
     await model.loadVoices()
@@ -182,8 +182,8 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
             return
         }
     } else {
-        // An installed symvoice was found in the usual places; the bad path was passed over.
-        #expect(model.client?.executable.path != "/nonexistent/symvoice")
+        // An installed symsound was found in the usual places; the bad path was passed over.
+        #expect(model.client?.executable.path != "/nonexistent/symsound")
     }
 }
 

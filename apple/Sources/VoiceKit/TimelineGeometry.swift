@@ -46,7 +46,7 @@ extension Timeline {
         return candidates.first { finder.matches(items[$0]) }
     }
 
-    /// The segment a pause follows. `symvoice edit pause` sets the pause after a segment, so only
+    /// The segment a pause follows. `symsound edit pause` sets the pause after a segment, so only
     /// such a pause can be changed; the silence at the start of a chapter cannot.
     public func segmentBeforePause(at index: Int) -> SegmentItem? {
         guard index > 0, items.indices.contains(index), case .pause(let pause) = items[index],
@@ -78,7 +78,7 @@ extension Timeline {
 }
 
 extension SegmentItem {
-    /// Where each word is spoken in the chapter mix, as `symvoice` placed it: shared out by
+    /// Where each word is spoken in the chapter mix, as `symsound` placed it: shared out by
     /// length between the pauses it measured in the clip.
     public func wordFrames() -> [WordFrame] {
         (words ?? []).map { WordFrame(token: $0.token, start: start + $0.start, end: start + $0.end) }
@@ -93,7 +93,7 @@ public enum PauseLength {
         return seconds == seconds.rounded() ? "\(Int(seconds)) s" : String(format: "%.1f s", seconds)
     }
 
-    /// The value `symvoice edit pause --length` takes.
+    /// The value `symsound edit pause --length` takes.
     public static func argument(ms: Int) -> String { "\(max(0, ms))ms" }
 
     /// Length of a pause after its end was dragged by `points` on a track that shows

@@ -7,12 +7,12 @@ apart, and linking Rust into Swift would need `unsafe` on the Rust side.
 
 ## Decision
 
-The app starts `symvoice --json` for everything it does and reads the workspace files the tool
-writes (`timeline.json`, `mix.pk`, `mix.wav`). An edit in the app is one `symvoice edit` on
+The app starts `symsound --json` for everything it does and reads the workspace files the tool
+writes (`timeline.json`, `mix.pk`, `mix.wav`). An edit in the app is one `symsound edit` on
 the script file, followed by a layout of the chapter. The app holds no script logic.
 
 The app is not sandboxed. The tool writes its workspace next to the script, keeps voices under
-`~/.config/symvoice` and starts the model worker; a sandbox would allow none of that without
+`~/.config/symsound` and starts the model worker; a sandbox would allow none of that without
 asking for each folder. The hardened runtime stays on.
 
 ## Consequences

@@ -1,4 +1,4 @@
-//! `symvoice`: audiobooks, podcasts and speech from text.
+//! `symsound`: audiobooks, podcasts and speech from text.
 //!
 //! Every command prints text for people by default and JSON with `--json`.
 //! The app drives exactly these commands; nothing it does is hidden from the
@@ -11,19 +11,19 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::{Value, json};
 
-use symvoice_core::config::{self, Config};
-use symvoice_core::engine::EngineClient;
-use symvoice_core::export::{self, ExportOptions, Format};
-use symvoice_core::plan::{self, Plan};
-use symvoice_core::prepare::{self, LlmChat, Mode};
-use symvoice_core::render::{self, Event, Project, RenderOptions, Status, Workspace};
-use symvoice_core::script::{self, Emphasis, Script};
-use symvoice_core::synth::Studio;
-use symvoice_core::voice::{self, VoiceBook, VoiceDef};
-use symvoice_core::{Error, edit, import};
+use symsound_core::config::{self, Config};
+use symsound_core::engine::EngineClient;
+use symsound_core::export::{self, ExportOptions, Format};
+use symsound_core::plan::{self, Plan};
+use symsound_core::prepare::{self, LlmChat, Mode};
+use symsound_core::render::{self, Event, Project, RenderOptions, Status, Workspace};
+use symsound_core::script::{self, Emphasis, Script};
+use symsound_core::synth::Studio;
+use symsound_core::voice::{self, VoiceBook, VoiceDef};
+use symsound_core::{Error, edit, import};
 
 /// `println!` that ends the program quietly when nobody reads any more
-/// (`symvoice check book.voice.md | head`) instead of panicking.
+/// (`symsound check book.voice.md | head`) instead of panicking.
 macro_rules! out {
     ($($arg:tt)*) => {{
         use std::io::Write as _;
@@ -38,7 +38,7 @@ mod voices;
 
 #[derive(Parser)]
 #[command(
-    name = "symvoice",
+    name = "symsound",
     version,
     about = "Audiobooks, podcasts and speech from text, on this Mac",
     max_term_width = 100
@@ -96,7 +96,7 @@ struct ScriptArgs {
     /// Voice for everything without a speaker mark (overrides the script)
     #[arg(long)]
     voice: Option<String>,
-    /// Workspace directory (default: <script name>.symvoice next to the script)
+    /// Workspace directory (default: <script name>.symsound next to the script)
     #[arg(long)]
     work: Option<PathBuf>,
 }
@@ -667,7 +667,7 @@ fn render_cmd(args: &RenderArgs, json: bool) -> CliResult<()> {
         out!("{}", summary(&project));
         if project.counts.review + project.counts.bad > 0 {
             out!(
-                "Listen to the marked segments, then `symvoice retake` or edit them. `symvoice check` lists them."
+                "Listen to the marked segments, then `symsound retake` or edit them. `symsound check` lists them."
             );
         }
     }
@@ -755,11 +755,11 @@ fn run_render(loaded: &Loaded, options: &RenderOptions, json: bool) -> CliResult
 /// Layout and export never synthesise; this makes that a fact, not a promise.
 struct NoStudio;
 
-impl symvoice_core::synth::Synth for NoStudio {
+impl symsound_core::synth::Synth for NoStudio {
     fn synth(
         &mut self,
-        _request: &symvoice_core::synth::SynthRequest<'_>,
-    ) -> symvoice_core::Result<u64> {
+        _request: &symsound_core::synth::SynthRequest<'_>,
+    ) -> symsound_core::Result<u64> {
         Err(other("this command does not synthesise"))
     }
 }
@@ -917,7 +917,7 @@ fn check_cmd(args: &ScriptArgs, json: bool) -> CliResult<()> {
     }
     if !findings.is_empty() {
         out!(
-            "{} segment(s) to listen to again (symvoice retake <script> --segment <number>).",
+            "{} segment(s) to listen to again (symsound retake <script> --segment <number>).",
             findings.len()
         );
     }
@@ -967,7 +967,7 @@ fn speak_cmd(args: &SpeakArgs, json: bool) -> CliResult<()> {
         .and_then(Format::from_extension)
         .ok_or_else(|| other("the output name must end in .wav, .m4a, .m4b or .mp3"))?;
     // A one-off script in a scratch workspace: the same pipeline as a book.
-    let scratch = std::env::temp_dir().join(format!("symvoice-speak-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!("symsound-speak-{}", std::process::id()));
     std::fs::create_dir_all(&scratch).map_err(|e| Error::io(&scratch, e))?;
     let source = format!(
         "---\nlanguage: {language}\nspeak_headings: false\npause:\n  start: 0ms\n  end: 0ms\n---\n\n{body}\n"
@@ -1002,7 +1002,7 @@ fn speak_cmd(args: &SpeakArgs, json: bool) -> CliResult<()> {
     let _ = std::fs::remove_dir_all(&scratch);
     result?;
     if args.play {
-        symvoice_core::audio::run("/usr/bin/afplay", &[out.as_os_str()])?;
+        symsound_core::audio::run("/usr/bin/afplay", &[out.as_os_str()])?;
     }
     Ok(())
 }
@@ -1057,7 +1057,7 @@ fn import_cmd(args: &ImportArgs, json: bool) -> CliResult<()> {
         );
         out!("note: {}", imported.note);
         out!(
-            "Read it through, then: symvoice render \"{}\"",
+            "Read it through, then: symsound render \"{}\"",
             out.display()
         );
     }
@@ -1069,7 +1069,7 @@ fn cast_cmd(args: &CastArgs, json: bool) -> CliResult<()> {
     let path = &args.script;
     let source = std::fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
     let parsed = script::parse(&source)?;
-    let library = symvoice_core::voice::library_names(&symvoice_core::config::voices_dir())?;
+    let library = symsound_core::voice::library_names(&symsound_core::config::voices_dir())?;
     let in_library = |name: &str| library.iter().any(|l| l.eq_ignore_ascii_case(name));
     let mut names: Vec<String> = Vec::new();
     for block in &parsed.blocks {
@@ -1095,10 +1095,10 @@ fn cast_cmd(args: &CastArgs, json: bool) -> CliResult<()> {
                 .find(|(k, _)| k.eq_ignore_ascii_case(name))
                 .map(|(_, v)| v);
             let (voice, source) = match spec {
-                Some(symvoice_core::voice::VoiceSpec::Library(voice)) => {
+                Some(symsound_core::voice::VoiceSpec::Library(voice)) => {
                     (Some(voice.clone()), "head")
                 }
-                Some(symvoice_core::voice::VoiceSpec::Inline(_)) => (None, "inline"),
+                Some(symsound_core::voice::VoiceSpec::Inline(_)) => (None, "inline"),
                 None if in_library(name) => (Some(name.to_lowercase()), "library"),
                 None => (None, "missing"),
             };
@@ -1407,7 +1407,7 @@ fn retake_cmd(args: &RetakeArgs, json: bool) -> CliResult<()> {
         print_json(&json!({"result": "retake", "segment": segment.index, "take": take}));
     } else {
         out!(
-            "segment {} now uses take {}. Run `symvoice render` to record it.",
+            "segment {} now uses take {}. Run `symsound render` to record it.",
             segment.index,
             take + 1
         );
@@ -1441,15 +1441,15 @@ fn align_cmd(args: &SegmentArgs, json: bool) -> CliResult<()> {
 
 fn version_cmd(json: bool) -> CliResult<()> {
     let info = symaira_core_version::new(
-        "symvoice",
+        "symsound",
         env!("CARGO_PKG_VERSION"),
-        symvoice_core::SCHEMA_VERSION as i32,
+        symsound_core::SCHEMA_VERSION as i32,
     );
     if json {
         info.write(std::io::stdout())
             .map_err(|e| other(e.to_string()))
     } else {
-        out!("symvoice {}", info.version);
+        out!("symsound {}", info.version);
         Ok(())
     }
 }
@@ -1485,7 +1485,7 @@ fn main() -> ExitCode {
             if cli.json {
                 print_json(&json!({"result": "error", "error": error.to_string()}));
             } else {
-                eprintln!("symvoice: {error}");
+                eprintln!("symsound: {error}");
             }
             ExitCode::FAILURE
         }

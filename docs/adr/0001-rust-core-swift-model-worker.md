@@ -9,8 +9,8 @@ The earlier Python script loaded the model for every sentence.
 
 ## Decision
 
-Everything except the models is Rust (`symvoice-core`, `symvoice`): script, plan, clip store,
-timeline, check, export, edits. The models live in a small Swift program, `symvoice-engine`,
+Everything except the models is Rust (`symsound-core`, `symsound`): script, plan, clip store,
+timeline, check, export, edits. The models live in a small Swift program, `symsound-engine`,
 that stays running and answers requests as JSON lines on standard input and output
 (`contracts/engine-protocol.md`). The Rust side forbids `unsafe`; there is no linking between
 the two, only the protocol.

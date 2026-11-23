@@ -7,7 +7,7 @@ import VoiceKit
 // Screen card
 // Destination: Voices, second of three.
 // Job: add a voice to speak with. Primary action: Add Voice.
-// Data: `symvoice voice list`; read when the page opens and after a voice was added.
+// Data: `symsound voice list`; read when the page opens and after a voice was added.
 // States: loading, error with Retry (also when the tool is missing), empty with the way to a voice.
 // Density: prose column of cards. Platform: macOS. Keys: none.
 

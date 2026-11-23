@@ -1,10 +1,10 @@
-# Symaira Voice
+# Symaira Soundworks
 
-![Symaira Voice](docs/assets/social-preview.png)
+![Symaira Soundworks](docs/assets/social-preview.png)
 
 Audiobooks, podcasts and speech from text, on this Mac.
 
-`symvoice` turns a text into audio sentence by sentence, with a voice model that runs locally
+`symsound` turns a text into audio sentence by sentence, with a voice model that runs locally
 (VoxCPM2 on MLX). The app shows the result like an audio editor does, with the script under the
 track: every pause and every stressed word can be found, heard and changed.
 
@@ -20,8 +20,8 @@ signed build or Homebrew package yet.
 ## Install
 
 ```sh
-make install     # symvoice to ~/.local/bin, the model worker to ~/.local/libexec/symvoice
-symvoice doctor  # says what is in place and what is missing
+make install     # symsound to ~/.local/bin, the model worker to ~/.local/libexec/symsound
+symsound doctor  # says what is in place and what is missing
 ```
 
 Needs Rust (see `rust-toolchain.toml`), Xcode and, for chapter marks, MP3 and M4B, FFmpeg.
@@ -32,15 +32,15 @@ aligner 0.9).
 
 ```sh
 # A voice: clone one from 5 to 30 seconds of clean speech, or describe a new one.
-symvoice voice add anna --ref anna.wav
-symvoice voice add erzaehler --design "älterer Mann, warm, ruhig, etwas rau"
+symsound voice add anna --ref anna.wav
+symsound voice add erzaehler --design "älterer Mann, warm, ruhig, etwas rau"
 
 # One sentence.
-symvoice speak "Guten Morgen. Das ist ein Test." --voice anna -o test.m4a
+symsound speak "Guten Morgen. Das ist ein Test." --voice anna -o test.m4a
 
 # A document becomes a script, the script becomes an audiobook with chapter marks.
-symvoice import buch.docx --voice erzaehler      # writes buch.voice.md
-symvoice render buch.voice.md                     # writes buch.m4a
+symsound import buch.docx --voice erzaehler      # writes buch.voice.md
+symsound render buch.voice.md                     # writes buch.m4a
 ```
 
 Rendering can be stopped and started again at any time: every sentence is a clip named by a
@@ -102,7 +102,7 @@ Every command prints JSON with `--json`. The app uses exactly these commands.
 ## The app
 
 ```sh
-make apple-install   # builds Symaira Voice.app and copies it to /Applications
+make apple-install   # builds Symaira Soundworks.app and copies it to /Applications
 ```
 
 **Studio** works like an audio editor on one chapter at a time. The track shows the waveform
@@ -115,21 +115,21 @@ selection, playback speed for listening, and a level meter. Below the track the 
 list and an inspector for the selected range, sentence or pause: stress a word, drag the right
 edge of a pause to change its length, set a direction or a speaker, record a sentence again.
 Find steps through set pauses, stressed words or sentences that the listener heard
-differently. Every change is one `symvoice edit` on the script and can be undone. Export writes
+differently. Every change is one `symsound edit` on the script and can be undone. Export writes
 M4B, M4A, MP3 or WAV, all chapters or one, in one file or one per chapter, optionally to a
 loudness target, or everything at once as Audible (ACX) asks for it.
 
 **Create Script** (⌘N) starts a script from nothing: empty, as a first audiobook chapter, as
 a podcast with two speakers, or from pasted text. The Studio's **Text** view is the script as
-text, saved through `symvoice write` shortly after typing stops: buttons put a speaker at the
+text, saved through `symsound write` shortly after typing stops: buttons put a speaker at the
 start of a line, a direction, stress around the selection, a pause or a chapter title where the
 cursor is. Beside the text every speaker of the script gets a voice from the library
-(`symvoice edit cast`). **Save and Render** (⌘Return) switches to the audio and renders what is
+(`symsound edit cast`). **Save and Render** (⌘Return) switches to the audio and renders what is
 missing; the clips of unchanged sentences stay.
 
 ## Audible (ACX)
 
-`symvoice export buch.voice.md --acx` writes one MP3 per chapter at 192 kbit/s and 44.1 kHz,
+`symsound export buch.voice.md --acx` writes one MP3 per chapter at 192 kbit/s and 44.1 kHz,
 normalised to -20 LUFS with peaks below -3.5 dBTP. Measured on a 17-minute chapter: -20.3 LUFS,
 RMS -20.8 dB, peak -4.1 dB, so within ACX's -23 to -18 dB RMS and -3 dB peak. ACX also asks
 for 0.5 to 1 s of room tone at the start of a file and 1 to 5 s at the end, and at most 120
@@ -152,8 +152,8 @@ a script.
 
 | Part | Language | Job |
 | --- | --- | --- |
-| `crates/symvoice-core` | Rust | script, plan, clips, timeline, check, export, edits |
-| `crates/symvoice` | Rust | the command line |
+| `crates/symsound-core` | Rust | script, plan, clips, timeline, check, export, edits |
+| `crates/symsound` | Rust | the command line |
 | `engine/` | Swift | worker that keeps the models loaded (MLX), spoken to over JSON lines |
 | `apple/` | Swift | the app (SwiftUI, Symaira design system), a client of the command line |
 
@@ -164,13 +164,13 @@ Decisions are recorded in [docs/adr](docs/adr), what was looked at before buildi
 
 - Word positions in the track are estimated: the speech of a sentence is shared out by the
   length of its words, anchored at the pauses measured in the clip. The forced aligner behind
-  `symvoice align` (Qwen3-ForcedAligner 0.6B, 4 bit) was 0.3 to 0.6 s off at those pauses in
+  `symsound align` (Qwen3-ForcedAligner 0.6B, 4 bit) was 0.3 to 0.6 s off at those pauses in
   real clips, the estimate about 0.1 s, so the track does not use the aligner.
 - How clearly a stressed word is heard depends on the voice model. With VoxCPM2 the stress is
   asked for in the instruction to the model, which worked in a small measurement
   ([docs/research.md](docs/research.md)) and is not guaranteed for every sentence.
 - A direction switches a cloned voice from continuing its reference recording to cloning its
-  timbre only, which can sound slightly different (`symvoice check` says where).
+  timbre only, which can sound slightly different (`symsound check` says where).
 - Cloud voices (OpenAI-compatible, ElevenLabs) are written against the published interfaces and
   tested for the requests they send, not against the services themselves.
 - The app is not sandboxed ([ADR 0003](docs/adr/0003-app-drives-the-command-line.md)).

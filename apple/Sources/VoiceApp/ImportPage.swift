@@ -6,7 +6,7 @@ import VoiceKit
 // Screen card
 // Destination: Import, third of three.
 // Job: turn a document into a script. Primary action: Create Script.
-// Data: the chosen document; voices from `symvoice voice list` for the narrator menu.
+// Data: the chosen document; voices from `symsound voice list` for the narrator menu.
 // States: nothing chosen (the button says why it is off), working (progress text), error (notice).
 // Density: one form in the prose column. Platform: macOS. Keys: none.
 
@@ -70,7 +70,7 @@ struct ImportPage: View {
                 L("Language Model"),
                 footer: hasLanguageModel
                     ? L("The model reworks the script after the import. Its result is checked: a rewrite that changes other words is refused.")
-                    : L("No language model is set up. Set [llm] in the symvoice configuration to use these.")
+                    : L("No language model is set up. Set [llm] in the symsound configuration to use these.")
             ) {
                 SymairaFormRow(
                     L("Write Out Numbers and Abbreviations"), description: L("3. Oktober becomes dritter Oktober.")

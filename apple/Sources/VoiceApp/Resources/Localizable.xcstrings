@@ -1281,12 +1281,12 @@
         }
       }
     },
-    "No language model is set up. Set [llm] in the symvoice configuration to use these.": {
+    "No language model is set up. Set [llm] in the symsound configuration to use these.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Es ist kein Sprachmodell eingerichtet. Trage [llm] in die symvoice-Konfiguration ein, um diese Schritte zu nutzen."
+            "value": "Es ist kein Sprachmodell eingerichtet. Trage [llm] in die symsound-Konfiguration ein, um diese Schritte zu nutzen."
           }
         }
       }
@@ -2361,22 +2361,22 @@
         }
       }
     },
-    "Symaira Voice": {
+    "Symaira Soundworks": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Symaira Voice"
+            "value": "Symaira Soundworks"
           }
         }
       }
     },
-    "Symaira Voice works through the symvoice command line tool. Install it with make install, or set its path in Settings.": {
+    "Symaira Soundworks works through the symsound command line tool. Install it with make install, or set its path in Settings.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Symaira Voice arbeitet über das Kommandozeilenwerkzeug symvoice. Installiere es mit make install oder lege seinen Pfad in den Einstellungen fest."
+            "value": "Symaira Soundworks arbeitet über das Kommandozeilenwerkzeug symsound. Installiere es mit make install oder lege seinen Pfad in den Einstellungen fest."
           }
         }
       }
@@ -2431,12 +2431,12 @@
         }
       }
     },
-    "The app does all its work through symvoice. Leave the path empty to find it in the app, in ~/.local/bin or through Homebrew.": {
+    "The app does all its work through symsound. Leave the path empty to find it in the app, in ~/.local/bin or through Homebrew.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die App erledigt alles über symvoice. Bleibt der Pfad leer, wird es in der App, in ~/.local/bin oder über Homebrew gesucht."
+            "value": "Die App erledigt alles über symsound. Bleibt der Pfad leer, wird es in der App, in ~/.local/bin oder über Homebrew gesucht."
           }
         }
       }
@@ -2501,12 +2501,12 @@
         }
       }
     },
-    "The symvoice command line tool was not found. Set its path in Settings.": {
+    "The symsound command line tool was not found. Set its path in Settings.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das Kommandozeilenwerkzeug symvoice wurde nicht gefunden. Lege seinen Pfad in den Einstellungen fest."
+            "value": "Das Kommandozeilenwerkzeug symsound wurde nicht gefunden. Lege seinen Pfad in den Einstellungen fest."
           }
         }
       }
@@ -2711,12 +2711,12 @@
         }
       }
     },
-    "What symvoice doctor reports about models, tools and voices.": {
+    "What symsound doctor reports about models, tools and voices.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Was symvoice doctor zu Modellen, Werkzeugen und Stimmen meldet."
+            "value": "Was symsound doctor zu Modellen, Werkzeugen und Stimmen meldet."
           }
         }
       }

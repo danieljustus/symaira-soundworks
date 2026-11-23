@@ -306,7 +306,7 @@ struct TransportKeys: NSViewRepresentable {
     }
 }
 
-/// Options for `symvoice export`, then the save panel.
+/// Options for `symsound export`, then the save panel.
 struct ExportSheet: View {
     @Environment(AppModel.self) private var model
 

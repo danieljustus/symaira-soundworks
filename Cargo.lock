@@ -1441,20 +1441,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "symvoice"
+name = "symsound"
 version = "0.1.0"
 dependencies = [
  "clap",
  "serde",
  "serde_json",
  "symaira-core-version",
- "symvoice-core",
+ "symsound-core",
  "tempfile",
  "toml",
 ]
 
 [[package]]
-name = "symvoice-core"
+name = "symsound-core"
 version = "0.1.0"
 dependencies = [
  "hex",

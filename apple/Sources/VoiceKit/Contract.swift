@@ -1,6 +1,6 @@
 import Foundation
 
-// What `symvoice --json` and the files of a workspace say. Field names follow the JSON
+// What `symsound --json` and the files of a workspace say. Field names follow the JSON
 // (snake case, decoded with `.convertFromSnakeCase`); nothing here is computed by the app.
 
 /// How many segments of a chapter or script are in which state.
@@ -112,7 +112,7 @@ public struct SegmentItem: Decodable, Sendable, Equatable, Identifiable {
     /// Set when the pace is unusual for the voice: 0.5 is half as slow again, -0.3 is 30 %
     /// faster.
     public var paceOff: Double?
-    /// Where each word is spoken, from `symvoice` (absent in timelines from before 0.2).
+    /// Where each word is spoken, from `symsound` (absent in timelines from before 0.2).
     public var words: [WordTime]?
 
     public var id: Int { index }
@@ -185,7 +185,7 @@ public struct Timeline: Decodable, Sendable, Equatable {
     public var items: [TimelineItem]
 }
 
-/// Who speaks in a script and with which voice, from `symvoice cast`. Read from the script
+/// Who speaks in a script and with which voice, from `symsound cast`. Read from the script
 /// alone, so it is there even while a speaker has no voice and the script cannot be laid out.
 public struct CastInfo: Decodable, Sendable, Equatable {
     public struct Speaker: Decodable, Sendable, Equatable, Identifiable {
@@ -231,7 +231,7 @@ public struct DoctorReport: Decodable, Sendable, Equatable {
     public var findings: [DoctorFinding]
 }
 
-/// One line of `symvoice --json render`.
+/// One line of `symsound --json render`.
 public enum RenderEvent: Decodable, Sendable, Equatable {
     case start(segments: Int, toSynthesise: Int)
     case clip(index: Int, done: Int, of: Int, status: Status)
@@ -283,8 +283,8 @@ public enum RenderEvent: Decodable, Sendable, Equatable {
 }
 
 extension JSONDecoder {
-    /// Decoder for everything `symvoice` writes.
-    public static var symvoice: JSONDecoder {
+    /// Decoder for everything `symsound` writes.
+    public static var symsound: JSONDecoder {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return decoder

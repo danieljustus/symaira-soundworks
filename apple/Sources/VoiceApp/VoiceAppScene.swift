@@ -10,7 +10,7 @@ public struct VoiceAppScene: Scene {
     public init() {}
 
     public var body: some Scene {
-        Window(L("Symaira Voice"), id: "main") {
+        Window(L("Symaira Soundworks"), id: "main") {
             MainView()
                 .environment(model)
                 .frame(minWidth: 1000, minHeight: 640)

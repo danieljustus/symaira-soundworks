@@ -3,7 +3,7 @@ import Testing
 
 @testable import VoiceKit
 
-// The fixtures are the first chapter of examples/demo.voice.md exactly as `symvoice render`
+// The fixtures are the first chapter of examples/demo.voice.md exactly as `symsound render`
 // wrote it: timeline.json and mix.pk. They pin what the app reads to what the tool writes.
 
 private func fixture(_ name: String) throws -> Data {
@@ -12,7 +12,7 @@ private func fixture(_ name: String) throws -> Data {
 }
 
 private func timeline() throws -> Timeline {
-    try JSONDecoder.symvoice.decode(Timeline.self, from: fixture("timeline.json"))
+    try JSONDecoder.symsound.decode(Timeline.self, from: fixture("timeline.json"))
 }
 
 @Test func timelineDecodesWhatTheToolWrote() throws {
@@ -135,7 +135,7 @@ private func timeline() throws -> Timeline {
 
 @Test func renderEventsAsTheToolPrintsThem() throws {
     func event(_ line: String) throws -> RenderEvent {
-        try JSONDecoder.symvoice.decode(RenderEvent.self, from: Data(line.utf8))
+        try JSONDecoder.symsound.decode(RenderEvent.self, from: Data(line.utf8))
     }
     #expect(try event(#"{"chapters":2,"event":"start","segments":13,"to_synthesise":1}"#) == .start(segments: 13, toSynthesise: 1))
     #expect(
@@ -145,10 +145,10 @@ private func timeline() throws -> Timeline {
     #expect(try event(#"{"event":"chapter","index":0,"mix":"a/mix.wav","seconds":27.1,"title":"Prolog"}"#) == .chapter(index: 0))
     #expect(try event(#"{"result":"error","error":"voice 'x' is not in the library"}"#) == .error("voice 'x' is not in the library"))
 
-    let failure = SymvoiceClient.failure(
+    let failure = SymsoundClient.failure(
         stdout: Data(#"{"error":"there is no segment 99 (the script has 13)","result":"error"}"#.utf8), stderr: "", code: 1)
     #expect(failure == .failed("there is no segment 99 (the script has 13)"))
-    #expect(SymvoiceClient.failure(stdout: Data(), stderr: "", code: 2) == .failed("symvoice stopped with exit code 2"))
+    #expect(SymsoundClient.failure(stdout: Data(), stderr: "", code: 2) == .failed("symsound stopped with exit code 2"))
 }
 
 @Test func lengthsAndTimes() {

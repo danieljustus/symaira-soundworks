@@ -1,6 +1,6 @@
 # Engine protocol, version 1
 
-`symvoice` talks to the model worker `symvoice-engine` over its standard input
+`symsound` talks to the model worker `symsound-engine` over its standard input
 and output. Each side writes one JSON object per line. Requests are answered
 strictly in order. Diagnostics go to standard error and are never part of the
 protocol.
@@ -54,7 +54,7 @@ Three ways to use a voice follow from the fields:
 
 * `ref_audio` only: clone the timbre. Directions take effect.
 * `ref_audio` plus `prompt_audio` and `prompt_text`: continue the recording. Closest to the reference.
-* `instruct` only: a new voice from a description. Each call gives a different voice, so `symvoice voice add --design` records one result and uses it as the reference from then on.
+* `instruct` only: a new voice from a description. Each call gives a different voice, so `symsound voice add --design` records one result and uses it as the reference from then on.
 
 ## Events
 
@@ -67,7 +67,7 @@ and no `id`, and a client skips them:
 
 ## Two workers
 
-`symvoice` starts one worker for speaking and a second one for listening and
+`symsound` starts one worker for speaking and a second one for listening and
 aligning. The speech recogniser lowers MLX's buffer cache for the whole
 process while it is loaded. Measured on 13 November 2026 on an M4 Pro: with both
 models in one process a sentence took 188 s to synthesise, in separate
