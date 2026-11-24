@@ -240,3 +240,54 @@ private func soundTimeline() throws -> Timeline {
     #expect(SoundChange(under: false).arguments == ["--wait"])
     #expect(SoundChange(description: "x", remove: true).arguments == ["--remove"])
 }
+
+// voices.json, voice-design-draft.json and voice-clone-draft.json are what `symsound voice list`,
+// `voice design` and `voice clone` printed on 24 November 2026 with VoxCPM2.
+
+private struct VoiceList: Decodable { var voices: [VoiceEntry] }
+
+@Test func aDesignedVoiceComesBackWithItsTraits() throws {
+    let voices = try JSONDecoder.symsound.decode(VoiceList.self, from: fixture("voices.json")).voices
+    let voice = try #require(voices.first { $0.name == "erzaehlerin" })
+    #expect(voice.kind == "designed")
+    #expect(voice.about == "Gute-Nacht-Geschichten")
+    #expect(voice.refText?.hasPrefix("Der Morgen begann still.") == true)
+    let design = try #require(voice.designed)
+    #expect(design.gender == "female")
+    #expect(design.age == "middle")
+    #expect(design.pitch == -1)
+    #expect(design.warmth == 2)
+    #expect(design.texture == 0)
+    #expect(design.variant == 2)
+    #expect(design.strength == 2)
+    #expect(design.describe == "Reads like a bedtime story.")
+}
+
+@Test func theTraitsGoBackToTheToolAsTheyCame() throws {
+    var design = VoiceDesign()
+    #expect(!design.describesAnything)
+    design.gender = "male"
+    design.pitch = -2
+    design.pace = 1
+    design.describe = " -rauchig "
+    design.variant = 3
+    #expect(design.describesAnything)
+    #expect(design.arguments == [
+        "--gender", "male", "--pitch=-2", "--pace=1",
+        "--variant", "3", "--strength", "2.00", "--steps", "10", "--", "-rauchig",
+    ])
+}
+
+@Test func draftsOfBothKindsAreRead() throws {
+    let designed = try JSONDecoder.symsound.decode(VoiceDraft.self, from: fixture("voice-design-draft.json"))
+    #expect(designed.description?.hasPrefix("A middle-aged woman, deep voice") == true)
+    #expect(designed.seed == 20_261_113)
+    #expect(designed.seconds == 12.16)
+    #expect(designed.notes.isEmpty)
+
+    let cloned = try JSONDecoder.symsound.decode(VoiceDraft.self, from: fixture("voice-clone-draft.json"))
+    #expect(cloned.description == nil)
+    #expect(cloned.seed == nil)
+    #expect(cloned.refText == "Guten Abend, heute erzähle ich dir eine Geschichte.")
+    #expect(cloned.notes.count == 1)
+}

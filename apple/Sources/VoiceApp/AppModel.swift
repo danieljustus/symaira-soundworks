@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import SwiftUI
 import SymairaTheme
+import UniformTypeIdentifiers
 import VoiceKit
 
 /// Where the sidebar leads.
@@ -49,6 +50,23 @@ struct SoundLabRequest: Identifiable, Equatable {
     /// The sentence a new mark goes before; `nil` puts it at the end of the script.
     var before: Int?
     let id = UUID()
+}
+
+/// Which way of making a voice is open on the Voices page.
+enum VoiceSheet: Identifiable, Equatable {
+    /// Design a new voice, or design an existing one again.
+    case design(VoiceEntry?)
+    case clone
+    /// Add the voice of a `.symvoice` file.
+    case importing(URL)
+
+    var id: String {
+        switch self {
+        case .design(let voice): "design-\(voice?.name ?? "")"
+        case .clone: "clone"
+        case .importing(let file): "import-\(file.path)"
+        }
+    }
 }
 
 /// Where the track should scroll to: its left edge in seconds. The serial makes two requests for
@@ -103,6 +121,8 @@ public final class AppModel {
     private(set) var isApplying = false
     private(set) var progress: RenderProgress?
     private(set) var voices: SymairaPageLoadState<[VoiceEntry]> = .idle
+    /// The sheet of the Voices page that is open, if any; menu commands open them too.
+    var voiceSheet: VoiceSheet?
     var studioMode: StudioMode = .audio
     var showsNewScript = false
     /// Speakers of the open script and their voices; read from the script alone.
@@ -773,15 +793,96 @@ public final class AppModel {
         }
     }
 
-    func addVoice(name: String, recording: URL?, design: String?, language: String) async -> String? {
-        guard let client else { return L("The symsound command line tool was not found. Set its path in Settings.") }
+    private var missingTool: String { L("The symsound command line tool was not found. Set its path in Settings.") }
+
+    /// A new empty folder for a draft voice in the temporary directory.
+    func newDraftFolder() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("symaira-soundworks-drafts", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    }
+
+    /// A preview of a designed voice: the tool makes a draft and the app plays its recording.
+    func designVoice(_ design: VoiceDesign, sampleText: String?, language: String) async throws -> VoiceDraft {
+        guard let client else { throw SymsoundError.failed(missingTool) }
+        // Listening back doubles the time of a preview (21 s against 40 s, measured); a voice that
+        // does not say its text shows when its sentences are checked.
+        return try await client.designVoice(
+            design, sampleText: sampleText, language: language, draft: newDraftFolder(), check: false)
+    }
+
+    func cloneVoice(recording: URL, refText: String?, language: String) async throws -> VoiceDraft {
+        guard let client else { throw SymsoundError.failed(missingTool) }
+        return try await client.cloneVoice(recording: recording, refText: refText, language: language, draft: newDraftFolder())
+    }
+
+    /// Puts a draft into the library. Returns what went wrong, if anything.
+    func saveVoice(name: String, draft: URL, about: String, replace: Bool) async -> String? {
+        guard let client else { return missingTool }
         do {
-            try await client.addVoice(name: name, recording: recording, design: design, language: language)
+            let about = about.trimmingCharacters(in: .whitespacesAndNewlines)
+            try await client.addVoice(name: name, from: draft, about: about.isEmpty ? nil : about, replace: replace)
             await loadVoices()
             return nil
         } catch {
             return describe(error)
         }
+    }
+
+    /// Asks where to write a voice file and writes it. Returns the notice to show, or nil when cancelled.
+    func exportVoice(_ voice: VoiceEntry) async -> Notice? {
+        guard let client else { return Notice(message: missingTool, tone: .critical) }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.symairaVoice]
+        panel.nameFieldStringValue = voice.name + ".symvoice"
+        panel.message = L("A voice file holds the recording, its transcript and how the voice was made.")
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        do {
+            try await client.exportVoice(name: voice.name, to: url)
+            return Notice(message: L("Exported %@.", url.lastPathComponent), tone: .positive)
+        } catch {
+            return Notice(message: describe(error), tone: .critical)
+        }
+    }
+
+    /// Asks for a voice file and opens the sheet that names it.
+    func chooseVoiceFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.symairaVoice]
+        panel.message = L("Choose a voice file (.symvoice).")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        destination = .voices
+        voiceSheet = .importing(url)
+    }
+
+    func importVoice(_ file: URL, name: String, replace: Bool) async -> String? {
+        guard let client else { return missingTool }
+        do {
+            try await client.importVoice(file, name: name, replace: replace)
+            await loadVoices()
+            return nil
+        } catch {
+            return describe(error)
+        }
+    }
+
+    func removeVoice(_ voice: VoiceEntry) async -> String? {
+        guard let client else { return missingTool }
+        do {
+            try await client.removeVoice(name: voice.name)
+            await loadVoices()
+            return nil
+        } catch {
+            return describe(error)
+        }
+    }
+
+    /// Speaks a text with a draft voice and returns the file.
+    func sample(_ text: String, draft: URL, language: String) async throws -> URL {
+        guard let client else { throw SymsoundError.failed(missingTool) }
+        let output = draft.appendingPathComponent("sample-\(UUID().uuidString).wav")
+        try await client.speak(text, voiceFolder: draft, language: language, to: output)
+        return output
     }
 
     /// Speaks a sample with a voice and returns the file.
@@ -801,4 +902,9 @@ public final class AppModel {
     private func describe(_ error: Error) -> String {
         (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
     }
+}
+
+extension UTType {
+    /// A voice file of Symaira Soundworks: a ZIP archive (docs/voice-file.md).
+    static let symairaVoice = UTType(filenameExtension: "symvoice", conformingTo: .zip) ?? .zip
 }

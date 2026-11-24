@@ -32,6 +32,8 @@ pub mod split;
 pub mod synth;
 pub mod verify;
 pub mod voice;
+pub mod voicedesign;
+pub mod voicefile;
 pub mod words;
 
 use std::path::PathBuf;

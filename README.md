@@ -38,6 +38,15 @@ The models are downloaded on first use (about 7 GB for speech: voice 4.6, two li
 symsound voice add anna --ref anna.wav
 symsound voice add erzaehler --design "älterer Mann, warm, ruhig, etwas rau"
 
+# Or design one from traits as a draft first, listen, change, then keep it.
+symsound voice design --gender female --age middle --pitch=-1 --warmth 2 --draft lina-draft
+symsound voice design --gender female --age middle --pitch=-1 --warmth 2 --variant 2 --draft lina-draft
+symsound voice add lina --from lina-draft --about "Gute-Nacht-Geschichten"
+
+# Pass a voice on as one file, and take it in on another Mac.
+symsound voice export lina                     # writes lina.symvoice
+symsound voice import lina.symvoice
+
 # One sentence.
 symsound speak "Guten Morgen. Das ist ein Test." --voice anna -o test.m4a
 
@@ -89,7 +98,7 @@ Am Montagmorgen stand das Projekt bereits auf der Kippe.
 
 | Command | What it does |
 | --- | --- |
-| `speak` | speaks a text right away |
+| `speak` | speaks a text right away; `--voice-dir` speaks with a voice folder outside the library, e.g. a draft |
 | `sfx` | makes a sound effect from a description (`--seconds`, `--takes`, `--seed`, `--loop`); wav, m4a or mp3, set to -16 LUFS with peaks below -1 dBFS |
 | `music` | the same for music, 30 s unless `--seconds` says otherwise; `--loop` closes it into a seamless loop |
 | `sfx --list`, `music --list` | makes every sound of a list file into a folder with `manifest.json`; only new or changed entries are made again, `--prune` removes what the list no longer has |
@@ -104,7 +113,7 @@ Am Montagmorgen stand das Projekt bereits auf der Kippe.
 | `write` | replaces the whole text of a script, refusing text that is not a script (the app's text view saves through it) |
 | `retake` | records one sentence again |
 | `export` | writes m4a, m4b, mp3 or wav, as one file with chapters or one file per chapter; `--acx` for Audible |
-| `voice` | manages the voice library |
+| `voice` | manages the voice library: `design` makes a draft of a new voice from traits and a description, `clone` a draft from a recording with its transcript to check, `add` keeps a voice (`--from` a draft, or `--ref` and `--design` in one step), `export` and `import` pass it on as a `.symvoice` file ([format](docs/voice-file.md)), `list`, `show`, `remove` |
 | `align` | asks the forced aligner where each word of a sentence is spoken (see Limits) |
 | `clean` | lists clips and sound clips the script no longer uses; `--yes` removes them |
 | `doctor` | checks the setup |
@@ -162,8 +171,34 @@ minutes per file; the export says when the script does not meet that (`pause: st
 | Option-Left, Option-Right | five seconds back or forward |
 | Esc | clear the selected range |
 
-**Voices** lists the library, plays a sample and adds voices. **Import** turns a document into
-a script.
+**Voices** lists the library and plays a sample of each voice. **Generate Voice…** (⌥⌘N)
+designs a new one: gender and age, five sliders (pitch, warmth, roughness, energy, pace), a
+free description, the variant and, folded away, how strictly the model follows the description
+and how many steps it takes. Each preview takes about 20 seconds; previews stay in a list to
+compare, and choosing one sets the controls back to how it was made. **Save Voice** keeps the
+chosen preview exactly as it was heard. **Clone Voice…** transcribes a recording on the Mac, lets
+the transcript be corrected, speaks a sentence of your own with the clone, and saves it.
+**Import Voice…** takes a `.symvoice` file; a card's menu designs a generated voice again,
+exports it or removes it. **Import** turns a document into a script.
+
+## Voices
+
+`voice design` and `voice clone` make a draft: a voice folder outside the library, to listen to
+before it is kept. A designed voice is made from traits that become the description the model
+reads (VoxCPM2 takes a description, not a pitch or an age; English words, because it follows
+English best): `--gender female|male`, `--age child|young|adult|middle|old`, and from -2 to 2
+`--pitch` (deep to high), `--warmth`, `--texture` (clear to rough), `--energy` (calm to lively)
+and `--pace`, plus free text. `--variant` picks another voice for the same description,
+`--strength` (1 to 3) how strictly the model follows it, `--steps` (4 to 30) how long it works.
+The same settings give the same recording, bit for bit: measured twice on 24 November 2026. The
+recording is the voice from then on; the traits are kept in `voice.toml` under `[designed]` to
+design it again, and change no clip. A preview took 21 s on an M4 Pro with `--no-check` (what
+the app uses) and 40 s by default, when it also listens back to whether the recording says its
+text.
+
+A voice file (`.symvoice`) is a library voice as one ZIP archive: `voice.toml` with the
+transcript, the recording and a manifest with its checksum. Importing checks every entry before
+anything goes into the library. The format: [docs/voice-file.md](docs/voice-file.md).
 
 ## Music and sound effects
 

@@ -6,7 +6,8 @@ import Testing
 
 /// A stand-in for `symsound` that answers the commands the app sends: `layout` with a prepared
 /// answer, `edit pause` by writing the length into the script, `write` by copying the text
-/// (refusing text with BAD in it), `cast` with one speaker who has no voice yet. It lets the state of the app be
+/// (refusing text with BAD in it), `cast` with one speaker who has no voice yet, `voice add` by noting its arguments and `voice import` by
+/// refusing the file. It lets the state of the app be
 /// tested without a voice model.
 private struct Stage {
     let dir: URL
@@ -67,7 +68,12 @@ private struct Stage {
                  cp "$4" "$2"; echo '{"result":"edited","changed":true,"script":"x"}' ;;
           cast) echo '{"result":"cast","script":"x","default":"yan","library":["mira","yan"],"speakers":[{"name":"anna","voice":null,"source":"missing","ready":false}]}' ;;
           doctor) echo '{"result":"doctor","ok":true,"findings":[]}' ;;
-          voice) echo '{"result":"voices","dir":"x","voices":[]}' ;;
+          voice) case "$2" in
+                   add) echo "$@" > "$here/voice-add.txt"
+                        echo '{"result":"voice_added","name":"anna","dir":"x","seconds":1,"ref_text":"x","notes":[]}' ;;
+                   import) echo '{"result":"error","error":"voice file: the recording does not match its checksum"}'; exit 1 ;;
+                   *) echo '{"result":"voices","dir":"x","voices":[]}' ;;
+                 esac ;;
           *) echo "{\\"result\\":\\"error\\",\\"error\\":\\"unexpected $1\\"}"; exit 1 ;;
         esac
         """.write(to: tool, atomically: true, encoding: .utf8)
@@ -292,4 +298,26 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
     try await eventually("the change is written") { !model.isApplying && stage.text != stage.original }
     #expect(stage.text == stage.original + "[2]")
     #expect(model.notice == nil)
+}
+
+@MainActor
+@Test func aChosenDraftGoesIntoTheLibraryAndARefusedFileIsSaidInWords() async throws {
+    let stage = try Stage()
+    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    let model = AppModel(defaults: stage.defaults)
+    model.start()
+    try await eventually("the chapter is shown") { model.chapter != nil }
+
+    // Designing a voice again replaces it; the purpose goes along without its blanks.
+    let draft = stage.dir.appendingPathComponent("draft")
+    #expect(await model.saveVoice(name: "anna", draft: draft, about: "  Erzählerin ", replace: true) == nil)
+    let noted = try String(contentsOf: stage.dir.appendingPathComponent("voice-add.txt"), encoding: .utf8)
+    #expect(noted == "voice add anna --from \(draft.path) --about Erzählerin --force\n")
+    guard case .loaded = model.voices else {
+        Issue.record("the library is read again after saving")
+        return
+    }
+
+    let refused = await model.importVoice(stage.dir.appendingPathComponent("x.symvoice"), name: "anna", replace: false)
+    #expect(refused == "voice file: the recording does not match its checksum")
 }

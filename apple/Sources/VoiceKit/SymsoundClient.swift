@@ -234,13 +234,55 @@ public struct SymsoundClient: Sendable {
             timeout: 600)
     }
 
-    public func addVoice(
-        name: String, recording: URL?, design: String?, language: String
-    ) async throws {
-        var arguments = ["voice", "add", name, "--language", language]
-        if let recording { arguments += ["--ref", recording.path] }
-        if let design { arguments += ["--design", design] }
-        _ = try await run(Ignored.self, arguments, timeout: 900)
+    /// Speaks with a voice folder that is not in the library, e.g. a draft.
+    public func speak(_ text: String, voiceFolder: URL, language: String, to output: URL) async throws {
+        _ = try await run(
+            Ignored.self,
+            ["speak", text, "--voice-dir", voiceFolder.path, "--lang", language, "--output", output.path, "--no-verify"],
+            timeout: 600)
+    }
+
+    // MARK: Voices
+
+    /// Makes a draft of a designed voice in `draft`: the model speaks the sample text from the
+    /// traits once, and that recording is the voice. `check` listens back to it as well.
+    public func designVoice(
+        _ design: VoiceDesign, sampleText: String?, language: String, draft: URL, check: Bool
+    ) async throws -> VoiceDraft {
+        var arguments = ["voice", "design", "--draft", draft.path, "--language", language]
+        if let sampleText, !sampleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            arguments += ["--sample-text", sampleText]
+        }
+        if !check { arguments.append("--no-check") }
+        return try await run(VoiceDraft.self, arguments + design.arguments, timeout: 900)
+    }
+
+    /// Makes a draft of a cloned voice: the recording as a clip and its transcript, transcribed
+    /// on this Mac unless `refText` gives it.
+    public func cloneVoice(recording: URL, refText: String?, language: String, draft: URL) async throws -> VoiceDraft {
+        var arguments = ["voice", "clone", "--ref", recording.path, "--draft", draft.path, "--language", language]
+        if let refText { arguments += ["--ref-text", refText] }
+        return try await run(VoiceDraft.self, arguments, timeout: 900)
+    }
+
+    /// Puts a draft into the library under `name`.
+    public func addVoice(name: String, from draft: URL, about: String?, replace: Bool) async throws {
+        var arguments = ["voice", "add", name, "--from", draft.path]
+        if let about { arguments += ["--about", about] }
+        if replace { arguments.append("--force") }
+        _ = try await run(Ignored.self, arguments)
+    }
+
+    public func exportVoice(name: String, to file: URL) async throws {
+        _ = try await run(Ignored.self, ["voice", "export", name, "--output", file.path])
+    }
+
+    public func importVoice(_ file: URL, name: String, replace: Bool) async throws {
+        _ = try await run(Ignored.self, ["voice", "import", file.path, "--name", name] + (replace ? ["--force"] : []))
+    }
+
+    public func removeVoice(name: String) async throws {
+        _ = try await run(Ignored.self, ["voice", "remove", name])
     }
 
     // MARK: Plumbing

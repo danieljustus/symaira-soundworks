@@ -6,27 +6,36 @@ import VoiceKit
 
 // Screen card
 // Destination: Voices, second of three.
-// Job: add a voice to speak with. Primary action: Add Voice.
-// Data: `symsound voice list`; read when the page opens and after a voice was added.
-// States: loading, error with Retry (also when the tool is missing), empty with the way to a voice.
-// Density: prose column of cards. Platform: macOS. Keys: none.
+// Job: make a voice to speak with: generate one from traits, clone one from a recording, or
+//      import a voice file; listen, design again, export, remove. Primary action: Generate Voice.
+// Data: `symsound voice list`; read when the page opens and after every change. Drafts from
+//       `voice design` and `voice clone` live in the temporary directory until they are saved.
+// States: loading, error with Retry (also when the tool is missing), empty with the three ways in.
+// Density: prose column of cards. Platform: macOS. Keys: the menu has Generate, Clone, Import.
 
 /// The voice library: every voice scripts can name, with a sample to listen to.
 struct VoicesPage: View {
     @Environment(AppModel.self) private var model
-    @State private var adding = false
     @State private var speaking: String?
-    @State private var problem: String?
+    @State private var notice: Notice?
     @State private var sample: AVAudioPlayer?
+    @State private var removing: VoiceEntry?
 
     var body: some View {
+        @Bindable var model = model
         SymairaPage(title: L("Voices"), subtitle: L("Voices that scripts can speak with")) {
-            Button(L("Add Voice…")) { adding = true }
-                .symairaButtonStyle(.primary)
-                .disabled(model.client == nil)
+            HStack(spacing: SymairaSpacing.small) {
+                Button(L("Import Voice…")) { model.chooseVoiceFile() }
+                    .symairaButtonStyle(.secondary)
+                Button(L("Clone Voice…")) { model.voiceSheet = .clone }
+                    .symairaButtonStyle(.secondary)
+                Button(L("Generate Voice…")) { model.voiceSheet = .design(nil) }
+                    .symairaButtonStyle(.primary)
+            }
+            .disabled(model.client == nil)
         } content: {
-            if let problem {
-                SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
+            if let notice {
+                SymairaNotice(message: notice.message, tone: notice.tone, onDismiss: { self.notice = nil })
             }
             SymairaPageState(
                 state: model.voices, loading: L("Loading voices…"), retry: { Task { await model.loadVoices() } }
@@ -34,7 +43,7 @@ struct VoicesPage: View {
                 if voices.isEmpty {
                     SymairaPageEmpty(
                         icon: .microphone, title: L("No Voices"),
-                        message: L("Add a voice from a short recording, or describe a new one.")
+                        message: L("Generate a voice from a description, clone one from a short recording, or import a voice file.")
                     )
                 } else {
                     VStack(spacing: SymairaSpacing.medium) {
@@ -44,7 +53,23 @@ struct VoicesPage: View {
             }
         }
         .task { await model.loadVoices() }
-        .sheet(isPresented: $adding) { AddVoiceSheet(isPresented: $adding) }
+        .sheet(item: $model.voiceSheet) { sheet in
+            switch sheet {
+            case .design(let voice): VoiceDesigner(editing: voice)
+            case .clone: CloneVoiceSheet()
+            case .importing(let file): ImportVoiceSheet(file: file)
+            }
+        }
+        .confirmationDialog(
+            L("Remove the voice %@?", removing?.name ?? ""),
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            presenting: removing
+        ) { voice in
+            Button(L("Remove Voice"), role: .destructive) { remove(voice) }
+            Button(L("Cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(L("Scripts that use it cannot be rendered until their speaker gets another voice. Export it first to keep a copy."))
+        }
     }
 
     private func card(_ voice: VoiceEntry) -> some View {
@@ -54,15 +79,21 @@ struct VoicesPage: View {
                     Text(voice.name)
                         .symairaText(.heading)
                         .foregroundStyle(SymairaTokens.ink)
+                    if let kind = VoiceText.kind(voice.kind) { SymairaBadge(kind) }
                     if let language = voice.language {
                         SymairaBadge(language == "en" ? L("English") : language == "de" ? L("German") : language)
                     }
                     if voice.default { SymairaBadge(L("Default"), tone: .informative, icon: .confirm) }
                 }
+                if let about = voice.about {
+                    Text(about)
+                        .symairaText(.body)
+                        .foregroundStyle(SymairaTokens.ink)
+                }
                 Text(voice.design ?? voice.description)
-                    .symairaText(.body)
-                    .foregroundStyle(SymairaTokens.ink2)
-                if voice.design != nil {
+                    .symairaText(voice.about == nil ? .body : .caption)
+                    .foregroundStyle(voice.about == nil ? SymairaTokens.ink2 : SymairaTokens.ink3)
+                if voice.design != nil, voice.about == nil {
                     Text(voice.description)
                         .symairaText(.caption)
                         .foregroundStyle(SymairaTokens.ink3)
@@ -73,17 +104,37 @@ struct VoicesPage: View {
                 .symairaButtonStyle(.secondary)
                 .frame(minWidth: 130)
                 .disabled(speaking != nil)
+            Menu {
+                actions(voice)
+            } label: {
+                Image(symairaIcon: .more, size: 18)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel(L("More Actions for %@", voice.name))
+            .help(L("More Actions"))
         }
         .symairaCard()
         .contextMenu {
             Button(L("Play Sample")) { play(voice) }
                 .disabled(speaking != nil)
+            actions(voice)
         }
+    }
+
+    @ViewBuilder private func actions(_ voice: VoiceEntry) -> some View {
+        if voice.kind == "designed" {
+            Button(L("Generate Again…")) { model.voiceSheet = .design(voice) }
+        }
+        Button(L("Export…")) { export(voice) }
+        Divider()
+        Button(L("Remove…"), role: .destructive) { removing = voice }
     }
 
     private func play(_ voice: VoiceEntry) {
         speaking = voice.name
-        problem = nil
+        notice = nil
         Task {
             defer { speaking = nil }
             do {
@@ -91,77 +142,136 @@ struct VoicesPage: View {
                 sample = try AVAudioPlayer(contentsOf: file)
                 sample?.play()
             } catch {
-                problem = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                notice = Notice(message: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription, tone: .critical)
+            }
+        }
+    }
+
+    private func export(_ voice: VoiceEntry) {
+        Task {
+            if let result = await model.exportVoice(voice) { notice = result }
+        }
+    }
+
+    private func remove(_ voice: VoiceEntry) {
+        Task {
+            if let problem = await model.removeVoice(voice) {
+                notice = Notice(message: problem, tone: .critical)
+            } else {
+                notice = Notice(message: L("Removed the voice %@.", voice.name), tone: .positive)
             }
         }
     }
 }
 
-/// Adds a voice: cloned from a recording, or designed from a description.
-private struct AddVoiceSheet: View {
-    private enum Source: Hashable { case recording, description }
+/// Words and checks the voice sheets share.
+enum VoiceText {
+    static func kind(_ kind: String?) -> String? {
+        switch kind {
+        case "designed": L("Generated")
+        case "cloned": L("Cloned")
+        case "cloud": L("Cloud")
+        default: nil
+        }
+    }
 
-    @Environment(AppModel.self) private var model
-    @Binding var isPresented: Bool
-    @State private var name = ""
-    @State private var source = Source.recording
-    @State private var recording: URL?
-    @State private var design = ""
-    @State private var language = "de"
-    @State private var working = false
-    @State private var problem: String?
-
-    private var nameIsValid: Bool {
+    /// A library name: letters, digits, - and _ (the tool checks it again).
+    static func isValidName(_ name: String) -> Bool {
         !name.isEmpty && name.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
     }
 
-    private var canAdd: Bool {
-        nameIsValid && !working
-            && (source == .recording ? recording != nil : !design.trimmingCharacters(in: .whitespaces).isEmpty)
+    /// A library name made from a file name: lower case, everything else becomes -.
+    static func name(from text: String) -> String {
+        let mapped = text.lowercased().map { $0.isLetter || $0.isNumber || $0 == "_" ? $0 : "-" }
+        return String(mapped).split(separator: "-").joined(separator: "-")
+    }
+
+    static func message(_ error: Error) -> String {
+        (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    }
+}
+
+/// Name, language and purpose of a voice that is about to go into the library.
+struct VoiceIdentityRows: View {
+    @Binding var name: String
+    @Binding var about: String
+    /// The name belongs to another voice of the library.
+    let taken: Bool
+    /// Saving replaces this voice (designing an existing voice again).
+    var replaces: String?
+
+    var body: some View {
+        SymairaFormRow(L("Name"), description: L("How scripts call the voice, e.g. @anna.")) {
+            TextField("anna", text: $name)
+                .textFieldStyle(.symaira)
+                .frame(width: 240)
+                .accessibilityLabel(L("Name"))
+        }
+        if !name.isEmpty, !VoiceText.isValidName(name) {
+            Text(L("Use letters, digits, - and _ only."))
+                .symairaText(.caption)
+                .foregroundStyle(SymairaTokens.critical)
+        } else if taken {
+            Text(L("A voice of this name is in the library. Choose another name."))
+                .symairaText(.caption)
+                .foregroundStyle(SymairaTokens.critical)
+        } else if let replaces {
+            Text(L("Saving replaces the voice %@.", replaces))
+                .symairaText(.caption)
+                .foregroundStyle(SymairaTokens.warning)
+        }
+        SymairaFormDivider()
+        SymairaFormRow(L("Purpose"), description: L("Optional, e.g. Narrator for children's books. Shown in the library and kept in the voice file.")) {
+            TextField(L("Purpose"), text: $about)
+                .textFieldStyle(.symaira)
+                .frame(width: 280)
+        }
+    }
+}
+
+/// A voice cloned from a recording: transcribe, check the transcript, listen, save.
+struct CloneVoiceSheet: View {
+    private enum Work { case transcribing, speaking, saving }
+
+    @Environment(AppModel.self) private var model
+    @State private var name = ""
+    @State private var about = ""
+    @State private var language = "de"
+    @State private var recording: URL?
+    @State private var draft: VoiceDraft?
+    @State private var transcript = ""
+    @State private var testText = ""
+    @State private var work: Work?
+    @State private var problem: String?
+    @State private var player: AVAudioPlayer?
+
+    private var names: [String] {
+        if case .loaded(let voices) = model.voices { voices.map(\.name) } else { [] }
+    }
+
+    private var taken: Bool { names.contains(name.lowercased()) }
+
+    private var canSave: Bool {
+        VoiceText.isValidName(name) && !taken && draft != nil && work == nil
+            && !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
         SymairaSheetScaffold(
-            title: L("Add Voice"), dismiss: { isPresented = false },
-            primaryTitle: working ? L("Adding Voice…") : L("Add Voice"), primaryDisabled: !canAdd, primary: add
+            title: L("Clone Voice"), dismiss: close,
+            primaryTitle: work == .saving ? L("Saving Voice…") : L("Save Voice"), primaryDisabled: !canSave, primary: save
         ) {
             if let problem {
-                SymairaNotice(message: problem, tone: .critical)
+                SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
             }
-            SymairaFormSection {
-                SymairaFormRow(L("Name"), description: L("How scripts call the voice, e.g. @anna.")) {
-                    TextField("anna", text: $name)
-                        .textFieldStyle(.symaira)
-                        .frame(width: 220)
-                }
-                if !name.isEmpty, !nameIsValid {
-                    Text(L("Use letters, digits, - and _ only."))
-                        .symairaText(.caption)
-                        .foregroundStyle(SymairaTokens.critical)
-                }
-                SymairaFormDivider()
-                SymairaFormRow(L("Source")) {
-                    SymairaSegmentedControl(
-                        L("Source"), selection: $source,
-                        options: [
-                            (value: Source.recording, label: L("Recording")),
-                            (value: Source.description, label: L("Description")),
-                        ])
-                }
-                SymairaFormDivider()
-                if source == .recording {
-                    SymairaFormRow(
-                        L("Recording"),
-                        description: recording?.lastPathComponent ?? L("5 to 30 seconds of clean speech. It is transcribed on this Mac.")
-                    ) {
-                        Button(L("Choose Recording…"), action: chooseRecording)
+            SymairaFormSection(L("Recording"), footer: L("5 to 30 seconds of one person speaking clearly, without music. Clone only voices you may use.")) {
+                SymairaFormRow(L("Recording"), description: recording?.lastPathComponent ?? L("WAV, M4A, MP3 or AIFF.")) {
+                    HStack(spacing: SymairaSpacing.small) {
+                        if let recording {
+                            SymairaIconButton(L("Play Recording"), icon: .play, size: 16) { play(recording) }
+                        }
+                        Button(recording == nil ? L("Choose Recording…") : L("Choose Another…"), action: chooseRecording)
                             .symairaButtonStyle(.secondary)
-                    }
-                } else {
-                    SymairaFormRow(L("Description"), description: L("What the new voice sounds like.")) {
-                        TextField(L("e.g. ältere Frau, warm, ruhig"), text: $design)
-                            .textFieldStyle(.symaira)
-                            .frame(width: 280)
                     }
                 }
                 SymairaFormDivider()
@@ -169,27 +279,214 @@ private struct AddVoiceSheet: View {
                     SymairaSegmentedControl(
                         L("Language"), selection: $language,
                         options: [(value: "de", label: L("German")), (value: "en", label: L("English"))])
+                    .frame(width: 220)
+                }
+            }
+            if work == .transcribing {
+                ProgressRow(text: L("Transcribing the recording on this Mac…"))
+            }
+            if let draft {
+                SymairaFormSection(L("Transcript"), footer: L("What is said in the recording, word for word. The voice continues from it, so a wrong word changes how it speaks.")) {
+                    TextField(L("Transcript"), text: $transcript, axis: .vertical)
+                        .textFieldStyle(.symaira)
+                        .lineLimit(3...8)
+                        .accessibilityLabel(L("Transcript"))
+                    Text(L("%@ of recording.", SoundText.seconds(draft.seconds)))
+                        .symairaText(.caption)
+                        .foregroundStyle(SymairaTokens.ink3)
+                    ForEach(draft.notes, id: \.self) { note in
+                        Text(note)
+                            .symairaText(.caption)
+                            .foregroundStyle(SymairaTokens.warning)
+                    }
+                }
+                SymairaFormSection(L("Try It"), footer: L("The clone speaks a sentence of your own. Takes about half a minute, most of it loading the model.")) {
+                    TextField(L("e.g. Good morning, this is how this voice sounds."), text: $testText, axis: .vertical)
+                        .textFieldStyle(.symaira)
+                        .lineLimit(1...3)
+                        .accessibilityLabel(L("Sentence to try"))
+                    HStack {
+                        Button(work == .speaking ? L("Speaking…") : L("Listen")) { listen() }
+                            .symairaButtonStyle(.secondary)
+                            .disabled(work != nil)
+                        if work == .speaking {
+                            ProgressView().controlSize(.small).accessibilityLabel(L("Speaking…"))
+                        }
+                    }
+                }
+                SymairaFormSection(L("Voice")) {
+                    VoiceIdentityRows(name: $name, about: $about, taken: taken)
                 }
             }
         }
-        .frame(width: 600, height: 520)
+        .frame(width: 640, height: 720)
+        .onChange(of: language) { _, _ in if recording != nil { transcribe() } }
+        .onDisappear { player?.stop() }
     }
 
     private func chooseRecording() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
-        if panel.runModal() == .OK { recording = panel.url }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        recording = url
+        if name.isEmpty { name = VoiceText.name(from: url.deletingPathExtension().lastPathComponent) }
+        transcribe()
+    }
+
+    private func transcribe() {
+        guard let recording else { return }
+        work = .transcribing
+        problem = nil
+        draft = nil
+        Task {
+            defer { work = nil }
+            do {
+                let made = try await model.cloneVoice(recording: recording, refText: nil, language: language)
+                draft = made
+                transcript = made.refText ?? ""
+            } catch {
+                problem = VoiceText.message(error)
+            }
+        }
+    }
+
+    /// The draft with the transcript as it stands; an edited transcript makes a new draft
+    /// (converting only, no listening).
+    private func currentDraft() async throws -> VoiceDraft? {
+        guard let recording, let draft else { return nil }
+        let text = transcript.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if text == draft.refText { return draft }
+        let made = try await model.cloneVoice(recording: recording, refText: text, language: language)
+        self.draft = made
+        return made
+    }
+
+    private func listen() {
+        work = .speaking
+        problem = nil
+        let text = testText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sentence = text.isEmpty ? (language == "en"
+            ? "Good morning. This is how this voice sounds, calm and clear."
+            : "Guten Morgen. So klingt diese Stimme, ruhig und deutlich.") : text
+        Task {
+            defer { work = nil }
+            do {
+                guard let draft = try await currentDraft() else { return }
+                play(try await model.sample(sentence, draft: draft.folder, language: language))
+            } catch {
+                problem = VoiceText.message(error)
+            }
+        }
+    }
+
+    private func save() {
+        work = .saving
+        problem = nil
+        Task {
+            defer { work = nil }
+            do {
+                guard let draft = try await currentDraft() else { return }
+                problem = await model.saveVoice(name: name, draft: draft.folder, about: about, replace: false)
+                if problem == nil { close() }
+            } catch {
+                problem = VoiceText.message(error)
+            }
+        }
+    }
+
+    private func play(_ file: URL) {
+        player?.stop()
+        player = try? AVAudioPlayer(contentsOf: file)
+        player?.play()
+    }
+
+    private func close() {
+        player?.stop()
+        model.voiceSheet = nil
+    }
+}
+
+/// Adds the voice of a `.symvoice` file under a name of the library.
+struct ImportVoiceSheet: View {
+    @Environment(AppModel.self) private var model
+    let file: URL
+    @State private var name: String
+    @State private var replace = false
+    @State private var working = false
+    @State private var problem: String?
+
+    init(file: URL) {
+        self.file = file
+        _name = State(initialValue: VoiceText.name(from: file.deletingPathExtension().lastPathComponent))
+    }
+
+    private var taken: Bool {
+        if case .loaded(let voices) = model.voices { voices.contains { $0.name == name.lowercased() } } else { false }
+    }
+
+    var body: some View {
+        SymairaSheetScaffold(
+            title: L("Import Voice"), dismiss: { model.voiceSheet = nil },
+            primaryTitle: working ? L("Importing…") : L("Import Voice"),
+            primaryDisabled: working || !VoiceText.isValidName(name) || (taken && !replace), primary: add
+        ) {
+            if let problem {
+                SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
+            }
+            SymairaFormSection(L("Voice File"), footer: L("The file is checked before anything goes into the library: one recording, its transcript and how the voice was made.")) {
+                SymairaFormRow(L("File"), description: file.lastPathComponent) { EmptyView() }
+                SymairaFormDivider()
+                SymairaFormRow(L("Name"), description: L("How scripts call the voice, e.g. @anna.")) {
+                    TextField("anna", text: $name)
+                        .textFieldStyle(.symaira)
+                        .frame(width: 240)
+                        .accessibilityLabel(L("Name"))
+                }
+                if !name.isEmpty, !VoiceText.isValidName(name) {
+                    Text(L("Use letters, digits, - and _ only."))
+                        .symairaText(.caption)
+                        .foregroundStyle(SymairaTokens.critical)
+                }
+                if taken {
+                    SymairaFormDivider()
+                    SymairaFormRow(L("Replace"), description: L("A voice of this name is in the library. Replace it, or choose another name.")) {
+                        Toggle(L("Replace"), isOn: $replace)
+                            .toggleStyle(.symairaSwitch)
+                            .labelsHidden()
+                    }
+                }
+            }
+        }
+        .frame(width: 560, height: 420)
     }
 
     private func add() {
         working = true
         problem = nil
         Task {
-            problem = await model.addVoice(
-                name: name, recording: source == .recording ? recording : nil,
-                design: source == .description ? design : nil, language: language)
+            problem = await model.importVoice(file, name: name, replace: taken && replace)
             working = false
-            if problem == nil { isPresented = false }
+            if problem == nil { model.voiceSheet = nil }
+        }
+    }
+}
+
+/// A small spinner with what is being done, where the result will appear.
+struct ProgressRow: View {
+    let text: String
+    var stop: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: SymairaSpacing.small) {
+            ProgressView().controlSize(.small).accessibilityLabel(text)
+            Text(text)
+                .symairaText(.caption)
+                .foregroundStyle(SymairaTokens.ink2)
+            Spacer()
+            if let stop {
+                Button(L("Stop"), action: stop)
+                    .symairaButtonStyle(.secondary)
+            }
         }
     }
 }

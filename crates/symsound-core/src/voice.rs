@@ -62,6 +62,14 @@ pub struct VoiceDef {
     /// Description a library voice was created from. Informational.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub design: Option<String>,
+    /// What the voice is for, in a person's words, e.g. "Erzählerin für Kinderbücher".
+    /// Informational.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    /// Traits and model settings a designed voice was made from, to design it again.
+    /// Informational: the voice is its reference recording, so they are not hashed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub designed: Option<crate::voicedesign::DesignSettings>,
     /// Direction used when a segment has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
@@ -338,11 +346,11 @@ pub fn resolve(key: &str, def: &VoiceDef, base: &Path, config: &Config) -> Resul
     })
 }
 
-/// Reads `voice.toml` of a library voice.
+/// Checks a library name and returns it in lower case, the way scripts look it up.
 ///
 /// # Errors
-/// Returns an error when the voice does not exist or its file is invalid.
-pub fn load_library_def(name: &str, voices_dir: &Path) -> Result<(VoiceDef, PathBuf)> {
+/// Returns an error when the name has other characters than letters, digits, - and _.
+pub fn check_name(name: &str) -> Result<String> {
     if name.is_empty()
         || !name
             .chars()
@@ -353,6 +361,27 @@ pub fn load_library_def(name: &str, voices_dir: &Path) -> Result<(VoiceDef, Path
             "voice names use letters, digits, - and _",
         ));
     }
+    Ok(name.to_lowercase())
+}
+
+/// What a library voice is, for listings: `cloud`, `designed` or `cloned`.
+#[must_use]
+pub fn kind(def: &VoiceDef) -> &'static str {
+    if def.provider.is_some() {
+        "cloud"
+    } else if def.designed.is_some() || def.design.is_some() {
+        "designed"
+    } else {
+        "cloned"
+    }
+}
+
+/// Reads `voice.toml` of a library voice.
+///
+/// # Errors
+/// Returns an error when the voice does not exist or its file is invalid.
+pub fn load_library_def(name: &str, voices_dir: &Path) -> Result<(VoiceDef, PathBuf)> {
+    check_name(name)?;
     let dir = voices_dir.join(name);
     let path = dir.join("voice.toml");
     let text = std::fs::read_to_string(&path).map_err(|e| {
@@ -387,6 +416,8 @@ pub fn library_names(voices_dir: &Path) -> Result<Vec<String>> {
         .filter_map(std::result::Result::ok)
         .filter(|entry| entry.path().join("voice.toml").is_file())
         .filter_map(|entry| entry.file_name().into_string().ok())
+        // A hidden folder is a voice on its way into the library (`voicefile::install`).
+        .filter(|name| !name.starts_with('.'))
         .collect();
     names.sort();
     Ok(names)

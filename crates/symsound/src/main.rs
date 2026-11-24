@@ -214,6 +214,9 @@ struct SpeakArgs {
     /// Voice from the library (default: the configured default voice)
     #[arg(long)]
     voice: Option<String>,
+    /// A voice folder that is not in the library, e.g. a draft of `voice design` or `voice clone`
+    #[arg(long, conflicts_with = "voice")]
+    voice_dir: Option<PathBuf>,
     /// Language of the text: de or en
     #[arg(long, default_value = "de")]
     lang: String,
@@ -508,13 +511,21 @@ struct Loaded {
 fn load(args: &ScriptArgs) -> CliResult<Loaded> {
     let path = args.script.clone();
     let source = std::fs::read_to_string(&path).map_err(|e| Error::io(&path, e))?;
-    load_source(&path, source, args.voice.as_deref(), args.work.as_deref())
+    load_source(
+        &path,
+        source,
+        args.voice.as_deref(),
+        None,
+        args.work.as_deref(),
+    )
 }
 
+/// `draft` is a voice outside the library that speaks everything, with absolute paths.
 fn load_source(
     path: &Path,
     source: String,
     voice: Option<&str>,
+    draft: Option<&VoiceDef>,
     work: Option<&Path>,
 ) -> CliResult<Loaded> {
     let config = Config::load()?;
@@ -529,6 +540,13 @@ fn load_source(
         let mut for_plan = script.clone();
         if let Some(voice) = voice {
             for_plan.meta.voice = Some(voice.to_owned());
+        }
+        if let Some(def) = draft {
+            for_plan.meta.voices.insert(
+                "draft".to_owned(),
+                voice::VoiceSpec::Inline(Box::new(def.clone())),
+            );
+            for_plan.meta.voice = Some("draft".to_owned());
         }
         let voices_dir = config::voices_dir();
         let mut book = VoiceBook::new(&for_plan.meta.voices, dir, &voices_dir, &config);
@@ -1139,10 +1157,16 @@ fn speak_cmd(args: &SpeakArgs, json: bool) -> CliResult<()> {
         "---\nlanguage: {language}\nspeak_headings: false\npause:\n  start: 0ms\n  end: 0ms\n---\n\n{body}\n"
     );
     let result = (|| -> CliResult<()> {
+        let draft = args
+            .voice_dir
+            .as_deref()
+            .map(voices::folder_voice)
+            .transpose()?;
         let loaded = load_source(
             &scratch.join("speak.voice.md"),
             source,
             args.voice.as_deref(),
+            draft.as_ref(),
             None,
         )?;
         let options = RenderOptions {
@@ -1535,6 +1559,7 @@ fn edit_sound_cmd(what: &EditWhat, json: bool) -> CliResult<()> {
             &loaded.path,
             edited.clone(),
             script_args.voice.as_deref(),
+            None,
             script_args.work.as_deref(),
         )?;
     }
@@ -1620,6 +1645,7 @@ fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
             &loaded.path,
             edited.clone(),
             at.script.voice.as_deref(),
+            None,
             at.script.work.as_deref(),
         )?;
     }

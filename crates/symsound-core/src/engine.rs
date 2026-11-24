@@ -16,6 +16,7 @@ use crate::config::Config;
 use crate::plan::engine_language;
 use crate::synth::SynthRequest;
 use crate::voice::LocalVoice;
+use crate::voicedesign::DesignSettings;
 use crate::{Error, Result};
 
 pub const PROTOCOL: u64 = 2;
@@ -253,16 +254,17 @@ impl EngineClient {
         Ok(reply.get("synth_ms").and_then(Value::as_u64).unwrap_or(0))
     }
 
-    /// Synthesises a text from a voice description, without a reference.
+    /// Synthesises a text from a voice description, without a reference. `settings` gives
+    /// the seed (variant), `cfg_value` (strength) and steps.
     ///
     /// # Errors
     /// Returns the worker's error.
     pub fn design(
         &mut self,
         description: &str,
+        settings: &DesignSettings,
         text: &str,
         language: &str,
-        seed: u64,
         out: &Path,
     ) -> Result<u64> {
         let reply = self.call(json!({
@@ -271,7 +273,9 @@ impl EngineClient {
             "text": text,
             "language": engine_language(language),
             "instruct": description,
-            "seed": seed,
+            "seed": settings.seed(),
+            "cfg_value": settings.strength,
+            "timesteps": settings.steps,
             "offline": true,
             "out": absolute(out)?,
         }))?;

@@ -34,6 +34,20 @@ public struct VoiceAppScene: Scene {
                 .keyboardShortcut("n", modifiers: .command)
                 Button(L("Open Script…")) { model.chooseScript() }
                     .keyboardShortcut("o", modifiers: .command)
+                Divider()
+                Button(L("Generate Voice…")) {
+                    model.destination = .voices
+                    model.voiceSheet = .design(nil)
+                }
+                .keyboardShortcut("n", modifiers: [.command, .option])
+                .disabled(model.client == nil)
+                Button(L("Clone Voice…")) {
+                    model.destination = .voices
+                    model.voiceSheet = .clone
+                }
+                .disabled(model.client == nil)
+                Button(L("Import Voice…")) { model.chooseVoiceFile() }
+                    .disabled(model.client == nil)
             }
             CommandGroup(after: .toolbar) {
                 Button(L("Reload Script")) { Task { await model.reload() } }

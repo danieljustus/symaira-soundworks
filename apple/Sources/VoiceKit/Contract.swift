@@ -259,11 +259,106 @@ public struct CastInfo: Decodable, Sendable, Equatable {
 public struct VoiceEntry: Decodable, Sendable, Equatable, Identifiable {
     public var name: String
     public var description: String
+    /// `designed`, `cloned` or `cloud`; absent from tools older than voice design.
+    public var kind: String?
     public var design: String?
+    /// Traits a designed voice was made from, to design it again.
+    public var designed: VoiceDesign?
+    /// What the voice is for, in the words of whoever made it.
+    public var about: String?
+    /// What is said in the reference recording.
+    public var refText: String?
     public var language: String?
     public var `default`: Bool
 
     public var id: String { name }
+}
+
+/// Traits and model settings of a designed voice, as `symsound voice design` takes them and
+/// `voice.toml` keeps them. The tool turns them into the description the model reads.
+public struct VoiceDesign: Codable, Sendable, Equatable, Hashable {
+    /// `female`, `male`, or nil to leave it to the model.
+    public var gender: String?
+    /// `child`, `young`, `adult`, `middle`, `old`, or nil.
+    public var age: String?
+    /// Each trait from -2 to 2; 0 leaves it to the model.
+    public var pitch = 0
+    public var warmth = 0
+    public var texture = 0
+    public var energy = 0
+    public var pace = 0
+    /// Free description, added after the traits.
+    public var describe = ""
+    /// Another variant is another voice for the same description.
+    public var variant = 1
+    /// How strictly the model follows the description, 1 to 3.
+    public var strength = 2.0
+    /// Steps of the model, 4 to 30.
+    public var steps = 10
+
+    public init() {}
+
+    private enum Keys: String, CodingKey {
+        case gender, age, pitch, warmth, texture, energy, pace, describe, variant, strength, steps
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: Keys.self)
+        gender = try values.decodeIfPresent(String.self, forKey: .gender)
+        age = try values.decodeIfPresent(String.self, forKey: .age)
+        pitch = try values.decodeIfPresent(Int.self, forKey: .pitch) ?? 0
+        warmth = try values.decodeIfPresent(Int.self, forKey: .warmth) ?? 0
+        texture = try values.decodeIfPresent(Int.self, forKey: .texture) ?? 0
+        energy = try values.decodeIfPresent(Int.self, forKey: .energy) ?? 0
+        pace = try values.decodeIfPresent(Int.self, forKey: .pace) ?? 0
+        describe = try values.decodeIfPresent(String.self, forKey: .describe) ?? ""
+        variant = try values.decodeIfPresent(Int.self, forKey: .variant) ?? 1
+        strength = try values.decodeIfPresent(Double.self, forKey: .strength) ?? 2
+        steps = try values.decodeIfPresent(Int.self, forKey: .steps) ?? 10
+    }
+
+    /// Something describes the voice; the tool refuses a design without.
+    public var describesAnything: Bool {
+        gender != nil || age != nil || [pitch, warmth, texture, energy, pace].contains { $0 != 0 }
+            || !describe.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Options of `symsound voice design`. The description comes last, after `--`, so a text
+    /// that starts with a dash stays a description.
+    public var arguments: [String] {
+        var arguments = [String]()
+        if let gender { arguments += ["--gender", gender] }
+        if let age { arguments += ["--age", age] }
+        for (name, value) in [("pitch", pitch), ("warmth", warmth), ("texture", texture), ("energy", energy), ("pace", pace)]
+        where value != 0 {
+            arguments.append("--\(name)=\(value)")
+        }
+        arguments += [
+            "--variant", String(variant),
+            "--strength", String(format: "%.2f", strength),
+            "--steps", String(steps),
+        ]
+        let text = describe.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { arguments += ["--", text] }
+        return arguments
+    }
+}
+
+/// A voice made but not yet in the library, from `symsound voice design` or `voice clone`.
+public struct VoiceDraft: Decodable, Sendable, Equatable {
+    /// The voice folder: `voice.toml` and the reference recording.
+    public var dir: String
+    /// The reference recording; for a designed voice, the preview to listen to.
+    public var reference: String
+    public var seconds: Double
+    public var refText: String?
+    /// The description the model read, for a designed voice.
+    public var description: String?
+    public var seed: UInt64?
+    public var notes: [String]
+
+    public var folder: URL { URL(fileURLWithPath: dir) }
+    public var recording: URL { URL(fileURLWithPath: reference) }
 }
 
 public struct DoctorFinding: Decodable, Sendable, Equatable, Identifiable {
