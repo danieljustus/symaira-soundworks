@@ -4,6 +4,8 @@
 //! Without FFmpeg the system encoder still writes M4A, only without chapters.
 
 use std::ffi::OsString;
+use std::fs::File;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -59,6 +61,8 @@ pub const ACX: ExportOptions = ExportOptions {
     peak: -3.5,
     sample_rate: Some(44_100),
     chapters: None,
+    cover: None,
+    narrator: None,
 };
 
 #[derive(Clone, Debug)]
@@ -76,6 +80,11 @@ pub struct ExportOptions {
     pub sample_rate: Option<u32>,
     /// Chapters to include (zero based). `None`: all.
     pub chapters: Option<Vec<usize>>,
+    /// Cover image, resolved by the caller relative to the script. Embedded in M4B, M4A
+    /// and MP3 when FFmpeg is used; it does not affect any clip.
+    pub cover: Option<PathBuf>,
+    /// Narrator written as album artist and composer in M4B, M4A and MP3.
+    pub narrator: Option<String>,
 }
 
 impl Default for ExportOptions {
@@ -88,6 +97,8 @@ impl Default for ExportOptions {
             peak: DEFAULT_PEAK,
             sample_rate: None,
             chapters: None,
+            cover: None,
+            narrator: None,
         }
     }
 }
@@ -140,6 +151,46 @@ fn ffmpeg_has(encoder: &str) -> bool {
             .lines()
             .any(|line| line.split_whitespace().nth(1) == Some(encoder))
     })
+}
+
+/// Why a cover cannot be embedded, or `None` when it is a readable image.
+///
+/// The same check serves `symsound check` and the start of `export`, so a bad path is
+/// reported before an encoder runs. The signatures cover what FFmpeg reads as still images.
+#[must_use]
+pub fn cover_problem(path: &Path) -> Option<String> {
+    if !path.is_file() {
+        return Some(format!("cover '{}' is missing", path.display()));
+    }
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(e) => {
+            return Some(format!("cover '{}' cannot be read: {e}", path.display()));
+        }
+    };
+    let mut head = [0_u8; 12];
+    let read = match file.read(&mut head) {
+        Ok(read) => read,
+        Err(e) => {
+            return Some(format!("cover '{}' cannot be read: {e}", path.display()));
+        }
+    };
+    let image = head.starts_with(&[0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'])
+        || head.starts_with(&[0xff, 0xd8, 0xff])
+        || head.starts_with(b"GIF87a")
+        || head.starts_with(b"GIF89a")
+        || (read >= 12 && head.starts_with(b"RIFF") && &head[8..12] == b"WEBP")
+        || head.starts_with(b"BM")
+        || head.starts_with(&[0x49, 0x49, 0x2a, 0x00])
+        || head.starts_with(&[0x4d, 0x4d, 0x00, 0x2a]);
+    if image {
+        None
+    } else {
+        Some(format!(
+            "cover '{}' is not an image (PNG, JPEG, GIF, WebP, BMP or TIFF expected)",
+            path.display()
+        ))
+    }
 }
 
 /// Value for an FFMETADATA file: `=`, `;`, `#`, `\` and line breaks are escaped.
@@ -264,6 +315,8 @@ fn encode(
     tag("title", title);
     tag("album", project.title.as_deref().unwrap_or(title));
     tag("artist", project.author.as_deref().unwrap_or(""));
+    tag("album_artist", options.narrator.as_deref().unwrap_or(""));
+    tag("composer", options.narrator.as_deref().unwrap_or(""));
     tag(
         "genre",
         if options.format == Format::Mp3 {
@@ -296,8 +349,39 @@ fn encode(
         .to_vec();
     args.push(list.into());
     args.extend(["-i".into(), meta_path.into()]);
+    let cover = options
+        .cover
+        .as_deref()
+        .filter(|_| options.format != Format::Wav);
+    if let Some(path) = cover {
+        args.extend(["-i".into(), path.into()]);
+    }
     args.extend(["-map_metadata", "1", "-map_chapters", "1", "-map", "0:a"].map(OsString::from));
     args.extend(["-ac".into(), channels(parts)?.to_string().into()]);
+    if cover.is_some() {
+        // Centre-crop to a square and cap the long edge; a filtered stream has to be
+        // encoded, so write the attached picture as PNG.
+        args.extend([
+            "-filter_complex".into(),
+            "[2:v:0]crop=w='min(iw,ih)':h='min(iw,ih)',scale=w='min(1600,iw)':h=-2[cover]".into(),
+        ]);
+        args.extend([
+            "-map".into(),
+            "[cover]".into(),
+            "-c:v".into(),
+            "png".into(),
+            "-disposition:v:0".into(),
+            "attached_pic".into(),
+        ]);
+        if options.format == Format::Mp3 {
+            args.extend([
+                "-metadata:s:v".into(),
+                "title=Album cover".into(),
+                "-metadata:s:v".into(),
+                "comment=Cover (front)".into(),
+            ]);
+        }
+    }
     args.extend(codec_args(options));
     args.push(partial.clone().into());
     let refs: Vec<&std::ffi::OsStr> = args.iter().map(OsString::as_os_str).collect();
@@ -369,6 +453,12 @@ pub fn export(
     out: &Path,
     options: &ExportOptions,
 ) -> Result<Exported> {
+    // A bad cover is a script mistake, not an encoding failure: say so before any work.
+    if let Some(cover) = &options.cover
+        && let Some(problem) = cover_problem(cover)
+    {
+        return Err(Error::Other(problem));
+    }
     let mut parts = Vec::new();
     for chapter in &project.chapters {
         if options
@@ -416,6 +506,9 @@ pub fn export(
     std::fs::create_dir_all(&scratch).map_err(|e| Error::io(&scratch, e))?;
     let ffmpeg = audio::has_tool("ffmpeg");
     let mut notes = Vec::new();
+    if options.format == Format::Wav && options.cover.is_some() {
+        notes.push("cover not written to WAV".to_owned());
+    }
     if !ffmpeg {
         if options.format == Format::Mp3 || options.format == Format::M4b {
             return Err(Error::Tool {
@@ -525,5 +618,20 @@ mod tests {
         );
         assert_eq!(Format::from_extension("M4B"), Some(Format::M4b));
         assert_eq!(Format::from_extension("ogg"), None);
+    }
+
+    #[test]
+    fn cover_must_be_a_readable_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = dir.path().join("cover.png");
+        std::fs::write(&png, [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n']).unwrap();
+        assert_eq!(cover_problem(&png), None);
+        let missing = dir.path().join("missing.png");
+        assert!(cover_problem(&missing).unwrap().contains("missing"));
+        let text = dir.path().join("cover.txt");
+        std::fs::write(&text, "not a picture").unwrap();
+        assert!(cover_problem(&text).unwrap().contains("not an image"));
+        assert_eq!(ACX.cover, None);
+        assert_eq!(ACX.narrator, None);
     }
 }

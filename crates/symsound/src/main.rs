@@ -644,6 +644,28 @@ fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_owned())
 }
 
+/// The `cover:` head key names a file next to the script, not next to the workspace.
+fn cover_path(loaded: &Loaded) -> Option<PathBuf> {
+    let name = loaded.script.meta.cover.as_ref()?;
+    let dir = loaded
+        .path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    Some(absolute(&dir.join(name)))
+}
+
+/// Plan warnings plus a bad cover, for `check`, `render` and the export that follows.
+fn all_warnings(loaded: &Loaded) -> Vec<script::Warning> {
+    let mut warnings = loaded.plan.warnings.clone();
+    if let Some(path) = cover_path(loaded)
+        && let Some(message) = export::cover_problem(&path)
+    {
+        warnings.push(script::Warning { line: 0, message });
+    }
+    warnings
+}
+
 fn project_json(loaded: &Loaded, project: &Project) -> Value {
     json!({
         "script": absolute(&loaded.path),
@@ -701,6 +723,7 @@ fn output_options(
             },
             sample_rate: base.sample_rate,
             chapters,
+            ..base
         },
     ))
 }
@@ -735,7 +758,12 @@ fn do_export(
     chapters: Option<Vec<usize>>,
     json: bool,
 ) -> CliResult<()> {
-    let (path, options) = output_options(loaded, output, chapters)?;
+    let (path, mut options) = output_options(loaded, output, chapters)?;
+    // ACX takes its cover separately; leave that export exactly as it was.
+    if !output.acx {
+        options.cover = cover_path(loaded);
+        options.narrator = loaded.script.meta.narrator.clone();
+    }
     let mut exported = export::export(project, &loaded.ws, &path, &options)?;
     if output.acx {
         exported
@@ -781,7 +809,7 @@ fn render_cmd(args: &RenderArgs, json: bool) -> CliResult<()> {
         limit: args.limit,
     };
     if !json {
-        for warning in &loaded.plan.warnings {
+        for warning in &all_warnings(&loaded) {
             eprintln!("warning: {}", warning_text(warning));
         }
     }
@@ -988,6 +1016,7 @@ fn clean_cmd(args: &CleanArgs, json: bool) -> CliResult<()> {
 fn check_cmd(args: &ScriptArgs, json: bool) -> CliResult<()> {
     let loaded = load(args)?;
     let plan = &loaded.plan;
+    let warnings = all_warnings(&loaded);
     let existing = |key: &str| loaded.ws.clip(key).is_file();
     if json {
         let chapters: Vec<Value> = plan
@@ -1001,7 +1030,7 @@ fn check_cmd(args: &ScriptArgs, json: bool) -> CliResult<()> {
             "language": plan.language,
             "chapters": chapters,
             "voices": plan.voices.values().map(|v| json!({"key": v.key, "description": v.describe()})).collect::<Vec<_>>(),
-            "warnings": plan.warnings,
+            "warnings": warnings,
             "rendered": plan.segments().filter(|s| existing(&s.key)).count(),
             "sounds": plan.cues().filter(|c| !c.stop).count(),
             "sounds_made": plan.cues().filter(|c| !c.stop && loaded.ws.sound(&c.key).is_file()).count(),
@@ -1108,7 +1137,7 @@ fn check_cmd(args: &ScriptArgs, json: bool) -> CliResult<()> {
             findings.len()
         );
     }
-    for warning in &plan.warnings {
+    for warning in &warnings {
         out!("warning: {}", warning_text(warning));
     }
     Ok(())

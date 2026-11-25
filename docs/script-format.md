@@ -16,6 +16,8 @@ pass silently.
 ---
 title: Bezugsfertig um drei
 author: Daniel Justus
+cover: umschlag.png      # artwork, relative to this script
+narrator: Erzählerin      # album artist and composer in the export
 language: de            # de (default) or en
 voice: erzaehler        # reads everything without a speaker mark
 voices:                 # names used in this script -> voices in the library
@@ -36,6 +38,13 @@ speak_headings: true    # false: headings mark chapters but are not spoken
 
 The defaults for `sentence` (0.2 s) and `paragraph` (0.5 s) are the values approved by ear for
 German narration.
+
+`cover:` names an image next to the script (a path such as `bilder/umschlag.png` works too).
+`export` crops it to a square, caps it at 1600 px and attaches it to M4B, M4A and MP3; WAV has no
+place for it. `narrator:` is written as album artist and composer, so players show the credits.
+Neither key changes how the script is spoken or names a clip. `check` warns when the cover is
+missing or not an image, and `export` stops with that message before it encodes. `--acx` ignores
+both: Audible takes artwork separately.
 
 ## Marks
 

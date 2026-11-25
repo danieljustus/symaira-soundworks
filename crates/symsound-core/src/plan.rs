@@ -969,6 +969,18 @@ mod tests {
         build(&script, &mut book, Some("yan"), takes).unwrap()
     }
 
+    #[test]
+    fn cover_and_narrator_are_not_part_of_the_clip_hash() {
+        let plain = plan("Der Bootsmann blickte hinaus.\n", &Takes::new());
+        let with_head = plan(
+            "---\ncover: umschlag.png\nnarrator: Erzählerin\n---\nDer Bootsmann blickte hinaus.\n",
+            &Takes::new(),
+        );
+        let keys = |p: &Plan| p.segments().map(|s| s.key.clone()).collect::<Vec<_>>();
+        assert!(!keys(&plain).is_empty());
+        assert_eq!(keys(&plain), keys(&with_head));
+    }
+
     fn outline(chapter: &Chapter) -> Vec<String> {
         chapter
             .items

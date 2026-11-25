@@ -280,6 +280,10 @@ impl Default for Pauses {
 pub struct Meta {
     pub title: Option<String>,
     pub author: Option<String>,
+    /// Cover image for exports, relative to the script. It does not affect the audio.
+    pub cover: Option<String>,
+    /// Narrator written as album artist and composer in exports. It does not affect the audio.
+    pub narrator: Option<String>,
     /// `de` or `en`. Drives sentence splitting hints and the engine language.
     pub language: String,
     /// Key of the voice that reads everything without a speaker mark.
@@ -300,6 +304,8 @@ impl Default for Meta {
         Self {
             title: None,
             author: None,
+            cover: None,
+            narrator: None,
             language: "de".to_owned(),
             voice: None,
             voices: BTreeMap::new(),
@@ -416,6 +422,8 @@ struct PausesRaw {
 struct MetaRaw {
     title: Option<String>,
     author: Option<String>,
+    cover: Option<String>,
+    narrator: Option<String>,
     language: Option<String>,
     voice: Option<String>,
     #[serde(default)]
@@ -480,6 +488,8 @@ fn parse_meta(yaml: &str) -> Result<Meta> {
     let mut meta = Meta {
         title: raw.title,
         author: raw.author,
+        cover: raw.cover,
+        narrator: raw.narrator,
         voice: raw.voice,
         voices: raw.voices,
         ..Meta::default()
@@ -1229,6 +1239,14 @@ mod tests {
         assert_eq!(script.meta.pauses.heading, 1000);
         assert_eq!(script.meta.lexicon[0].0, "PMS-Team");
         assert_eq!(paragraphs(&script)[0].text, "Text.");
+    }
+
+    #[test]
+    fn front_matter_accepts_cover_and_narrator() {
+        let source = "---\ncover: bilder/umschlag.png\nnarrator: Erzählerin\n---\nText.\n";
+        let script = parse(source).unwrap();
+        assert_eq!(script.meta.cover.as_deref(), Some("bilder/umschlag.png"));
+        assert_eq!(script.meta.narrator.as_deref(), Some("Erzählerin"));
     }
 
     #[test]
