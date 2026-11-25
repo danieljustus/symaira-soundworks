@@ -17,8 +17,8 @@ track: every pause and every stressed word can be found, heard and changed.
 - **German first, English second.**
 - **macOS on Apple silicon** for now.
 
-**Status:** early development, not released. Install from source with `make install`; there is no
-signed build or Homebrew package yet.
+**Status:** early development. Versions are git tags (`v0.1.0`, …) built locally with
+`make install`; there is no signed build or Homebrew package yet.
 
 ## Install
 
@@ -298,6 +298,19 @@ make apple-check   # Swift tests, app build, texts, interface review
 Build output goes outside the repository (see the `Makefile`). GitHub Actions runs the same
 format, Clippy and test steps of the Rust workspace on Linux for every push to `main`; the
 worker and the app are checked locally.
+
+### Versions
+
+The version lives in `Cargo.toml` (workspace) and, for the app, in `MARKETING_VERSION` in
+`apple/project.yml`; a test fails when the two differ. A version is a tag `vX.Y.Z` on `main`:
+
+```sh
+git checkout v0.1.0
+make install apple-install   # CLI, worker and app of that version
+symsound version             # symsound 0.1.0 (v0.1.0); after the tag e.g. (v0.1.0-3-gabc1234-dirty)
+```
+
+The worker keeps its own version, which `symsound doctor` shows.
 
 ## License
 

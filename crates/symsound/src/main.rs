@@ -1786,7 +1786,10 @@ fn version_cmd(json: bool) -> CliResult<()> {
         info.write(std::io::stdout())
             .map_err(|e| other(e.to_string()))
     } else {
-        out!("symsound {}", info.version);
+        match env!("SYMSOUND_GIT_DESCRIBE") {
+            "" => out!("symsound {}", info.version),
+            build => out!("symsound {} ({build})", info.version),
+        }
         Ok(())
     }
 }
