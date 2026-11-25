@@ -48,6 +48,13 @@ German narration.
 At the start of a paragraph. The name is a key of `voices` or a voice of the library. The
 speaker reads the whole paragraph; the next paragraph without a mark is read by `voice` again.
 
+`symsound prepare --cast` asks a language model to add `@name:` to paragraphs that are pure
+dialogue. Code checks every paragraph against the original, so not one word may change. A
+paragraph that mixes speech and narration stays with the narrator and is listed in the outcome,
+as is any paragraph the model left without a mark. Names are mapped onto one roster: `Mr. Holmes`
+and `HOLMES` both become `@holmes:`. With `--json`, the outcome lists the names found and the
+unattributed lines. Running `--cast` again on its own output changes nothing.
+
 ### Direction
 
 ```markdown

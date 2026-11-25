@@ -292,6 +292,9 @@ struct PrepareArgs {
     /// Add directions, emphasis and pauses without changing a word
     #[arg(long)]
     direct: bool,
+    /// Add @name: to pure dialogue, checked like --direct
+    #[arg(long)]
+    cast: bool,
     /// Where to write the result (default: <name>.prepared.voice.md)
     #[arg(short, long, conflicts_with = "in_place")]
     output: Option<PathBuf>,
@@ -1407,9 +1410,9 @@ fn new_cmd(args: &NewArgs, json: bool) -> CliResult<()> {
 }
 
 fn prepare_cmd(args: &PrepareArgs, json: bool) -> CliResult<()> {
-    if !args.expand && !args.direct {
+    if !args.expand && !args.direct && !args.cast {
         return Err(other(
-            "choose --expand (write out numbers and abbreviations), --direct (add directions), or both",
+            "choose --expand (write out numbers and abbreviations), --direct (add directions), --cast (add speaker marks), or a combination",
         ));
     }
     let config = Config::load()?;
@@ -1419,6 +1422,7 @@ fn prepare_cmd(args: &PrepareArgs, json: bool) -> CliResult<()> {
     for (enabled, mode, name) in [
         (args.expand, Mode::Expand, "expand"),
         (args.direct, Mode::Direct, "direct"),
+        (args.cast, Mode::Cast, "cast"),
     ] {
         if !enabled {
             continue;
@@ -1457,7 +1461,14 @@ fn prepare_cmd(args: &PrepareArgs, json: bool) -> CliResult<()> {
     if json {
         let passes: Vec<Value> = reports
             .iter()
-            .map(|(name, o)| json!({"pass": name, "paragraphs": o.paragraphs, "changed": o.changed, "rejected": o.rejected}))
+            .map(|(name, o)| {
+                let mut pass = json!({"pass": name, "paragraphs": o.paragraphs, "changed": o.changed, "rejected": o.rejected});
+                if *name == "cast" {
+                    pass["names"] = json!(o.names);
+                    pass["unattributed"] = json!(o.unattributed);
+                }
+                pass
+            })
             .collect();
         print_json(&json!({"result": "prepared", "script": out, "passes": passes}));
     } else {
@@ -1470,6 +1481,12 @@ fn prepare_cmd(args: &PrepareArgs, json: bool) -> CliResult<()> {
             );
             for rejected in &outcome.rejected {
                 out!("  line {}: {}", rejected.line, rejected.reason);
+            }
+            if *name == "cast" {
+                out!("  speakers: {}", outcome.names.join(", "));
+                for line in &outcome.unattributed {
+                    out!("  line {line}: no speaker mark");
+                }
             }
         }
         out!("wrote {}", out.display());

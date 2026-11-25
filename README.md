@@ -104,7 +104,7 @@ Am Montagmorgen stand das Projekt bereits auf der Kippe.
 | `sfx --list`, `music --list` | makes every sound of a list file into a folder with `manifest.json`; only new or changed entries are made again, `--prune` removes what the list no longer has |
 | `new` | starts a script, empty or with text from a file or standard input (`--from`) |
 | `import` | turns txt, md, html, docx, rtf, odt, epub or pdf into a script |
-| `prepare` | lets a language model write out numbers and abbreviations (`--expand`) or add directions, stress and pauses (`--direct`); the result is checked against the original |
+| `prepare` | lets a language model write out numbers and abbreviations (`--expand`), add directions, stress and pauses (`--direct`) or mark pure dialogue with `@name:` (`--cast`); every paragraph is checked against the original, `--json` lists the speakers and unmarked paragraphs |
 | `check` | shows what a script will become and what an earlier render left to review |
 | `render` | synthesises what is missing, listens to every new clip, exports |
 | `layout` | lays out what is rendered, without synthesising |

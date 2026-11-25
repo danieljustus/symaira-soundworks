@@ -5,6 +5,7 @@
 //! * **Expand** writes out what a voice stumbles over: numbers, dates,
 //!   abbreviations, symbols. Every other word must come back unchanged.
 //! * **Direct** adds directions, emphasis and pauses. Not one word may change.
+//! * **Cast** adds `@name:` to pure dialogue. Not one word may change.
 //!
 //! A paragraph that fails its check is kept as it was and reported. The model
 //! is local (Ollama) unless the configuration names another provider.
@@ -26,6 +27,7 @@ pub trait Chat {
 pub enum Mode {
     Expand,
     Direct,
+    Cast,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -40,6 +42,12 @@ pub struct Outcome {
     pub paragraphs: usize,
     pub changed: usize,
     pub rejected: Vec<Rejected>,
+    /// Canonical speaker names found in the prepared text (cast only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
+    /// Lines of paragraphs that have no speaker mark in the result (cast only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unattributed: Vec<usize>,
 }
 
 /// Chat through the shared Symaira provider registry.
@@ -137,6 +145,22 @@ fn instructions(mode: Mode, language: &str) -> &'static str {
              - [800ms] nach einem Satz für eine bewusste Pause. Selten.\n\
              Die meisten Absätze brauchen gar keine Markierung. Gib nur die Absätze zurück, in derselben Reihenfolge, getrennt durch eine Leerzeile, ohne Kommentar."
         }
+        (Mode::Cast, "en") => {
+            "You attribute dialogue in an audiobook script. Add `@name:` at the start of a paragraph only when the whole paragraph is speech by one person:\n\
+             - Use a short name of the speaker, letters, digits, - and _ only.\n\
+             - Do not mark a paragraph that also contains narration or an attribution such as `she said`; leave it exactly as it is.\n\
+             - Leave paragraphs that already have a speaker mark as they are.\n\
+             - Change no other word, punctuation or mark. Do not add directions, emphasis or pauses.\n\
+             Return only the paragraphs, in the same order, separated by one empty line, without comments."
+        }
+        (Mode::Cast, _) => {
+            "Du ordnest die Rede in einem Hörbuch-Skript zu. Ergänze `@name:` nur am Anfang eines Absatzes, wenn der ganze Absatz aus Rede einer Person besteht:\n\
+             - Verwende einen kurzen Namen der sprechenden Person, nur Buchstaben, Ziffern, - und _.\n\
+             - Markiere keinen Absatz, der auch Erzählung oder eine Einleitung wie `sagte sie` enthält; lass ihn unverändert.\n\
+             - Lass Absätze mit vorhandener Sprechermarkierung unverändert.\n\
+             - Ändere sonst kein Wort, kein Satzzeichen und keine Markierung. Ergänze keine Anweisungen, Betonungen oder Pausen.\n\
+             Gib nur die Absätze zurück, in derselben Reihenfolge, getrennt durch eine Leerzeile, ohne Kommentar."
+        }
     }
 }
 
@@ -167,7 +191,7 @@ fn accept(mode: Mode, original: &str, rewritten: &str) -> std::result::Result<()
     let before = plain(original);
     let after = plain(rewritten);
     match mode {
-        Mode::Direct => {
+        Mode::Direct | Mode::Cast => {
             if squeeze(&before) == squeeze(&after) {
                 Ok(())
             } else {
@@ -199,6 +223,138 @@ fn accept(mode: Mode, original: &str, rewritten: &str) -> std::result::Result<()
             Ok(())
         }
     }
+}
+
+/// Honorifics a model may write before a name; they are not part of the speaker key.
+const HONORIFICS: &[&str] = &[
+    "mr",
+    "mrs",
+    "ms",
+    "miss",
+    "dr",
+    "prof",
+    "herr",
+    "frau",
+    "fräulein",
+];
+
+/// Key of a speaker name: lowercase, without honorifics or punctuation.
+fn canonical_name(raw: &str) -> Option<String> {
+    let lowered = raw.to_lowercase();
+    let mut parts: Vec<&str> = lowered
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .collect();
+    while parts.first().is_some_and(|part| HONORIFICS.contains(part)) {
+        parts.remove(0);
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    Some(parts.join("-"))
+}
+
+/// Leading `@name:` of a paragraph, with the text after the colon.
+fn speaker_prefix(paragraph: &str) -> Option<(String, &str)> {
+    let rest = paragraph.trim_start().strip_prefix('@')?;
+    let colon = rest.find(':')?;
+    let head = &rest[..colon];
+    if head.is_empty()
+        || head
+            .chars()
+            .any(|c| matches!(c, '"' | '„' | '“' | '«' | '»' | '\n'))
+    {
+        return None;
+    }
+    let name = match head.find('{') {
+        Some(open) if head.ends_with('}') => head[..open].trim(),
+        Some(_) => return None,
+        None => head.trim(),
+    };
+    if name.is_empty() {
+        return None;
+    }
+    Some((name.to_owned(), rest[colon + 1..].trim_start()))
+}
+
+fn push_unique(names: &mut Vec<String>, name: String) {
+    if !names.contains(&name) {
+        names.push(name);
+    }
+}
+
+/// Maps a name the model returned onto the roster seen so far in this run.
+fn roster_name(roster: &mut Vec<String>, name: String) -> String {
+    push_unique(roster, name.clone());
+    roster
+        .iter()
+        .find(|known| **known == name)
+        .cloned()
+        .unwrap_or(name)
+}
+
+/// True when a paragraph is not just one person's speech: there is text outside
+/// quotes (an attribution or narration). Such a paragraph stays with the narrator.
+fn is_mixed(paragraph: &str) -> bool {
+    let text = speaker_prefix(paragraph).map_or(paragraph.trim_start(), |(_, rest)| rest);
+    let chars: Vec<char> = text.chars().collect();
+    let mut quoted = false;
+    let mut skipped = false;
+    for &c in &chars {
+        if skipped {
+            if c == '}' || c == ']' {
+                skipped = false;
+            }
+            continue;
+        }
+        match c {
+            '{' | '[' => skipped = true,
+            '„' | '«' | '“' | '‘' | '"' if !quoted => quoted = true,
+            '“' | '»' | '’' | '"' if quoted => quoted = false,
+            c if !quoted && c.is_alphabetic() => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Accepts an answer only when it adds a plain `@name:` and nothing else.
+fn cast_answer(
+    original: &str,
+    answer: &str,
+    roster: &mut Vec<String>,
+) -> std::result::Result<Option<String>, String> {
+    let answer_start = answer.trim_start();
+    if answer_start.starts_with('@')
+        && answer_start
+            .find(':')
+            .is_some_and(|colon| answer_start[..colon].contains('{'))
+    {
+        return Err("only @name: may be added".to_owned());
+    }
+    let Some((raw, spoken)) = speaker_prefix(answer) else {
+        // No mark added. A changed wording is still reported.
+        accept(Mode::Direct, original, answer)?;
+        return Ok(None);
+    };
+    let before = speaker_prefix(original).map_or(original, |(_, rest)| rest);
+    // The direct wording check, on the text without the new mark. The mark
+    // itself may contain a form (Mr. Holmes) that is not a script name yet.
+    accept(Mode::Direct, before, spoken)?;
+    let Some(name) = canonical_name(&raw) else {
+        return Err("the speaker name is not usable".to_owned());
+    };
+    let name = roster_name(roster, name);
+    if let Some((old, _)) = speaker_prefix(original)
+        && canonical_name(&old).as_deref() == Some(name.as_str())
+    {
+        // Already attributed: keep the paragraph as it is, direction included.
+        return Ok(None);
+    }
+    if spoken.trim() != before.trim() {
+        return Err("only @name: may be added".to_owned());
+    }
+    Ok(Some(format!("@{name}: {spoken}")))
 }
 
 /// Removes what models add around the answer: reasoning blocks and code fences.
@@ -262,6 +418,18 @@ pub fn prepare(
     let parsed = script::parse(source)?;
     let language = parsed.meta.language.clone();
     let system = instructions(mode, &language);
+    let mut roster: Vec<String> = Vec::new();
+    if mode == Mode::Cast {
+        // Names already in the script are part of the roster from the start.
+        for block in &parsed.blocks {
+            if let Block::Paragraph(para) | Block::Heading { para, .. } = block
+                && let Some(speaker) = &para.speaker
+                && let Some(name) = canonical_name(&speaker.name)
+            {
+                push_unique(&mut roster, name);
+            }
+        }
+    }
     // Front matter stays untouched.
     let (front, body) = source.split_at(script::split_front_matter(source).1);
     let paragraphs = split_paragraphs(body);
@@ -281,13 +449,28 @@ pub fn prepare(
     let targets: Vec<usize> = (0..paragraphs.len())
         .filter(|&i| !passes_through(&paragraphs[i]))
         .collect();
+    // Mixed narration and speech stays with the narrator and is not sent to the model.
+    let mixed: Vec<usize> = if mode == Mode::Cast {
+        targets
+            .iter()
+            .copied()
+            .filter(|&i| is_mixed(&paragraphs[i]))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let eligible: Vec<usize> = targets
+        .iter()
+        .copied()
+        .filter(|i| !mixed.contains(i))
+        .collect();
     let mut result = paragraphs.clone();
     let mut rejected = Vec::new();
     let mut changed = 0;
     // Groups of paragraphs up to about 1500 characters keep context together and answers short.
     let mut groups: Vec<Vec<usize>> = Vec::new();
     let mut size = 0;
-    for &i in &targets {
+    for &i in &eligible {
         let length = paragraphs[i].len();
         if groups.is_empty() || size + length > 1500 {
             groups.push(Vec::new());
@@ -303,12 +486,24 @@ pub fn prepare(
             .map(|&i| paragraphs[i].as_str())
             .collect::<Vec<_>>()
             .join("\n\n");
-        let mut answers = split_paragraphs(&clean_answer(&chat.chat(system, &user)?));
+        let group_system = if mode == Mode::Cast {
+            let known = if roster.is_empty() {
+                "none yet".to_owned()
+            } else {
+                roster.join(", ")
+            };
+            format!(
+                "{system}\n\nSpeakers seen so far: {known}. Use one of these names when it fits."
+            )
+        } else {
+            system.to_owned()
+        };
+        let mut answers = split_paragraphs(&clean_answer(&chat.chat(&group_system, &user)?));
         if answers.len() != group.len() {
             // The model merged or split paragraphs: ask again, one at a time.
             answers.clear();
             for &i in &group {
-                answers.push(clean_answer(&chat.chat(system, &paragraphs[i])?));
+                answers.push(clean_answer(&chat.chat(&group_system, &paragraphs[i])?));
             }
         }
         for (&i, answer) in group.iter().zip(answers) {
@@ -325,16 +520,30 @@ pub fn prepare(
                 });
                 continue;
             }
-            match accept(mode, &paragraphs[i], &answer) {
-                Ok(()) => {
-                    result[i] = answer;
-                    changed += 1;
+            let accepted = if mode == Mode::Cast {
+                match cast_answer(&paragraphs[i], &answer, &mut roster) {
+                    Ok(Some(mapped)) => {
+                        result[i] = mapped;
+                        changed += 1;
+                        continue;
+                    }
+                    Ok(None) => continue,
+                    Err(reason) => reason,
                 }
-                Err(reason) => rejected.push(Rejected {
-                    line: lines[i],
-                    reason,
-                }),
-            }
+            } else {
+                match accept(mode, &paragraphs[i], &answer) {
+                    Ok(()) => {
+                        result[i] = answer;
+                        changed += 1;
+                        continue;
+                    }
+                    Err(reason) => reason,
+                }
+            };
+            rejected.push(Rejected {
+                line: lines[i],
+                reason: accepted,
+            });
         }
     }
     let mut text = front.to_owned();
@@ -343,11 +552,26 @@ pub fn prepare(
     }
     text.push_str(&result.join("\n\n"));
     text.push('\n');
+    let (mut names, mut unattributed) = (Vec::new(), Vec::new());
+    if mode == Mode::Cast {
+        for &i in &targets {
+            match speaker_prefix(&result[i]) {
+                Some((raw, _)) => {
+                    if let Some(name) = canonical_name(&raw) {
+                        push_unique(&mut names, name);
+                    }
+                }
+                None => unattributed.push(lines[i]),
+            }
+        }
+    }
     Ok(Outcome {
         text,
         paragraphs: targets.len(),
         changed,
         rejected,
+        names,
+        unattributed,
     })
 }
 
@@ -438,5 +662,113 @@ mod tests {
         assert_eq!(model.asked.len(), 3);
         assert_eq!(outcome.changed, 1);
         assert!(outcome.rejected.is_empty());
+    }
+
+    /// Stand-in model with queued answers; records the instructions it received.
+    struct CastModel {
+        answers: Vec<String>,
+        asked: Vec<String>,
+        systems: Vec<String>,
+    }
+
+    impl Chat for CastModel {
+        fn chat(&mut self, system: &str, user: &str) -> Result<String> {
+            self.systems.push(system.to_owned());
+            self.asked.push(user.to_owned());
+            Ok(self.answers.remove(0))
+        }
+    }
+
+    /// Hands each request back exactly as it came in.
+    struct Echo {
+        systems: Vec<String>,
+    }
+
+    impl Chat for Echo {
+        fn chat(&mut self, system: &str, user: &str) -> Result<String> {
+            self.systems.push(system.to_owned());
+            Ok(user.to_owned())
+        }
+    }
+
+    const CAST_SOURCE: &str = "---\ntitle: Test\nlanguage: de\n---\n\n# Kapitel\n\n„Komm her!“\n\n„Ich bin da“, sagte Anna.\n\n„Geh jetzt!“\n";
+
+    #[test]
+    fn cast_marks_dialogue_and_reports_mixed_paragraphs() {
+        let mut model = CastModel {
+            answers: vec!["@Mr. Holmes: „Komm her!“\n\n@HOLMES: „Geh jetzt!“".to_owned()],
+            asked: Vec::new(),
+            systems: Vec::new(),
+        };
+        let outcome = prepare(CAST_SOURCE, Mode::Cast, &mut model, &mut |_, _| {}).unwrap();
+        // The mixed paragraph never reaches the model.
+        assert_eq!(model.asked, ["„Komm her!“\n\n„Geh jetzt!“"]);
+        assert_eq!(outcome.changed, 2);
+        assert!(outcome.rejected.is_empty());
+        assert_eq!(outcome.names, ["holmes"]);
+        assert_eq!(outcome.unattributed, [10]);
+        assert!(outcome.text.contains("@holmes: „Komm her!“"));
+        assert!(outcome.text.contains("@holmes: „Geh jetzt!“"));
+        assert!(outcome.text.contains("„Ich bin da“, sagte Anna."));
+        assert!(!outcome.text.contains("@anna"));
+    }
+
+    #[test]
+    fn cast_rejects_a_changed_word_and_keeps_the_original() {
+        let mut model = CastModel {
+            answers: vec!["@holmes: „Komm jetzt!“\n\n„Geh jetzt!“".to_owned()],
+            asked: Vec::new(),
+            systems: Vec::new(),
+        };
+        let outcome = prepare(CAST_SOURCE, Mode::Cast, &mut model, &mut |_, _| {}).unwrap();
+        assert_eq!(outcome.changed, 0);
+        assert_eq!(outcome.text, CAST_SOURCE);
+        assert_eq!(outcome.rejected.len(), 1);
+        assert_eq!(outcome.rejected[0].line, 8);
+        assert!(outcome.rejected[0].reason.contains("wording"));
+    }
+
+    #[test]
+    fn cast_on_its_own_output_changes_nothing() {
+        let mut model = CastModel {
+            answers: vec!["@Mr. Holmes: „Komm her!“\n\n@HOLMES: „Geh jetzt!“".to_owned()],
+            asked: Vec::new(),
+            systems: Vec::new(),
+        };
+        let first = prepare(CAST_SOURCE, Mode::Cast, &mut model, &mut |_, _| {}).unwrap();
+        let mut echo = Echo {
+            systems: Vec::new(),
+        };
+        let second = prepare(&first.text, Mode::Cast, &mut echo, &mut |_, _| {}).unwrap();
+        assert_eq!(second.text, first.text);
+        assert_eq!(second.changed, 0);
+        assert_eq!(second.names, first.names);
+        assert_eq!(second.unattributed, first.unattributed);
+        // The marks of the first pass seed the roster of the second.
+        assert!(echo.systems[0].contains("Speakers seen so far: holmes"));
+    }
+
+    #[test]
+    fn cast_carries_the_roster_into_later_chunks() {
+        let paragraph = format!("„{}“", "Wort ".repeat(320));
+        let source = format!("{paragraph}\n\n{paragraph}\n");
+        let mut model = CastModel {
+            answers: vec![
+                format!("@Mr. Holmes: {paragraph}"),
+                format!("@HOLMES: {paragraph}"),
+            ],
+            asked: Vec::new(),
+            systems: Vec::new(),
+        };
+        let outcome = prepare(&source, Mode::Cast, &mut model, &mut |_, _| {}).unwrap();
+        assert_eq!(model.systems.len(), 2);
+        assert!(
+            model.systems[1].contains("Speakers seen so far: holmes"),
+            "{:?}",
+            model.systems
+        );
+        assert_eq!(outcome.changed, 2);
+        assert_eq!(outcome.names, ["holmes"]);
+        assert_eq!(outcome.text.matches("@holmes:").count(), 2);
     }
 }
