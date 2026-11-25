@@ -94,18 +94,6 @@ fn duck_amount(t: u64, spans: &[(u64, u64)], from: &mut usize) -> f64 {
     amount.clamp(0.0, 1.0)
 }
 
-/// Keeps peaks below full scale without touching anything quieter than -1 dBFS.
-// ponytail: a soft clip, not a look-ahead limiter; enough for a bed and a few effects on speech.
-fn soft_clip(x: f32) -> f32 {
-    const KNEE: f32 = 0.891;
-    let a = x.abs();
-    if a <= KNEE {
-        x
-    } else {
-        x.signum() * (KNEE + (1.0 - KNEE) * ((a - KNEE) / (1.0 - KNEE)).tanh())
-    }
-}
-
 /// Writes `out` (16 bit stereo) from the speech mix and the placed sounds. `speech_spans` are
 /// where someone speaks, sorted, in samples.
 ///
@@ -135,6 +123,13 @@ pub fn mixdown(
     let duck = 10_f64.powf(DUCK_DB / 20.0);
     let mut from = 0;
     let scale = f32::from(i16::MAX);
+    let mut limiter = sound::Limiter::new(SAMPLE_RATE);
+    let mut write = |left: f32, right: f32| -> std::result::Result<(), hound::Error> {
+        for value in [left, right] {
+            writer.write_sample((value.clamp(-1.0, 1.0) * scale).round() as i16)?;
+        }
+        Ok(())
+    };
     for (t, sample) in reader.samples::<i16>().enumerate() {
         let t = t as u64;
         let voice = f32::from(sample.map_err(|e| audio_error(speech, e))?) / scale;
@@ -161,11 +156,12 @@ pub fn mixdown(
             left += sound.audio.left[index] * gain;
             right += sound.audio.right[index] * gain;
         }
-        for value in [left, right] {
-            writer
-                .write_sample((soft_clip(value).clamp(-1.0, 1.0) * scale).round() as i16)
-                .map_err(|e| audio_error(out, e))?;
+        if let Some((left, right)) = limiter.push(left, right) {
+            write(left, right).map_err(|e| audio_error(out, e))?;
         }
+    }
+    while let Some((left, right)) = limiter.finish() {
+        write(left, right).map_err(|e| audio_error(out, e))?;
     }
     writer.finalize().map_err(|e| audio_error(out, e))?;
     std::fs::rename(&partial, out).map_err(|e| Error::io(out, e))
@@ -191,10 +187,38 @@ mod tests {
     }
 
     #[test]
-    fn soft_clip_leaves_ordinary_levels_alone() {
-        assert_eq!(soft_clip(0.5), 0.5);
-        assert!(soft_clip(1.8) <= 1.0 && soft_clip(1.8) > 0.95);
-        assert!(soft_clip(-1.8) >= -1.0);
+    fn a_loud_hit_in_a_mix_is_limited_below_the_ceiling() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = SAMPLE_RATE as usize;
+        let speech_path = dir.path().join("mix.wav");
+        crate::audio::write_wav(&speech_path, &vec![0_i16; s], SAMPLE_RATE).unwrap();
+        let hit = Placed {
+            layer: SoundLayer::Sfx,
+            start: (s / 2) as u64,
+            end: (s / 2 + 64) as u64,
+            audio: Stereo {
+                rate: SAMPLE_RATE,
+                left: vec![1.0; 64],
+                right: vec![-1.0; 64],
+            },
+        };
+        let out = dir.path().join("full.wav");
+        mixdown(&speech_path, &out, &[], &[hit]).unwrap();
+        let mixed = sound::read_stereo(&out).unwrap();
+        assert_eq!(mixed.frames(), s);
+        assert!(
+            mixed.peak_dbfs() <= sound::CEILING_DBFS + 0.01,
+            "{:?}",
+            mixed.peak_dbfs()
+        );
+        // Both channels share one gain, so the hit keeps its stereo shape.
+        let at = s / 2 + 32;
+        assert!(
+            (mixed.left[at] + mixed.right[at]).abs() < 1e-4,
+            "{} {}",
+            mixed.left[at],
+            mixed.right[at]
+        );
     }
 
     #[test]

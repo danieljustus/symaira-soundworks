@@ -5,6 +5,7 @@
 //! in the format the caller asked for. Unlike speech, sound is stereo and stays at the rate of the
 //! model (44.1 kHz).
 
+use std::collections::VecDeque;
 use std::path::Path;
 
 use crate::{Error, Result, audio};
@@ -21,6 +22,15 @@ pub const CFG: f32 = 1.0;
 pub const MAX_SECONDS: f32 = 384.0;
 /// Highest sample peak after normalising, in dBFS.
 pub const CEILING_DBFS: f64 = -1.0;
+
+/// How far the limiter looks ahead for a peak.
+const LOOK_AHEAD_MS: f64 = 5.0;
+/// How fast the limiter's gain comes back after a peak, in dB per second.
+const RELEASE_DB_PER_S: f64 = 30.0;
+/// How close to the loudness target a normalised sound must land.
+const TOLERANCE_LU: f64 = 0.5;
+/// How many passes of gain, limiting and measurement `normalize` makes.
+const MAX_PASSES: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -257,6 +267,103 @@ pub fn loudness(audio: &Stereo) -> Option<f64> {
     gated_mean(relative.max(-70.0)).map(lufs)
 }
 
+/// Stereo-linked look-ahead peak limiter. One gain per frame is shared by both channels: it is
+/// the smallest gain that keeps every sample in the next few milliseconds below
+/// [`CEILING_DBFS`]. The gain drops into a peak at once and returns at a fixed dB rate, so a
+/// short hit does not hold down the sound around it any longer than necessary.
+pub struct Limiter {
+    /// Frames waiting for their look-ahead window to fill.
+    pending: VecDeque<(f32, f32)>,
+    /// Candidates for the highest sample in the window, newest values replacing smaller ones.
+    peaks: VecDeque<(u64, f32)>,
+    index: u64,
+    look: usize,
+    release: f64,
+    gain: f64,
+    ceiling: f64,
+}
+
+impl Limiter {
+    #[must_use]
+    pub fn new(rate: u32) -> Self {
+        let look = ((f64::from(rate) * LOOK_AHEAD_MS / 1000.0).round() as usize).max(1);
+        Self {
+            pending: VecDeque::with_capacity(look),
+            peaks: VecDeque::with_capacity(look + 1),
+            index: 0,
+            look,
+            release: 10_f64.powf(-RELEASE_DB_PER_S / (20.0 * f64::from(rate))),
+            gain: 1.0,
+            ceiling: 10_f64.powf(CEILING_DBFS / 20.0),
+        }
+    }
+
+    /// Feeds one stereo frame; a limited frame comes back once look-ahead is available.
+    pub fn push(&mut self, left: f32, right: f32) -> Option<(f32, f32)> {
+        let amplitude = left.abs().max(right.abs());
+        let index = self.index;
+        self.index += 1;
+        while self.peaks.back().is_some_and(|&(_, a)| a <= amplitude) {
+            self.peaks.pop_back();
+        }
+        self.peaks.push_back((index, amplitude));
+        self.pending.push_back((left, right));
+        if self.pending.len() >= self.look {
+            self.emit()
+        } else {
+            None
+        }
+    }
+
+    /// Flushes the last frames, whose look-ahead ends with the audio.
+    pub fn finish(&mut self) -> Option<(f32, f32)> {
+        self.emit()
+    }
+
+    /// Applies the current gain to the oldest frame, after updating it from the window.
+    fn emit(&mut self) -> Option<(f32, f32)> {
+        let (left, right) = self.pending.pop_front()?;
+        let index = self.index - self.pending.len() as u64 - 1;
+        while self.peaks.front().is_some_and(|&(i, _)| i < index) {
+            self.peaks.pop_front();
+        }
+        let peak = f64::from(self.peaks.front().map_or(0.0, |&(_, a)| a));
+        let wanted = if peak > 0.0 {
+            (self.ceiling / peak).min(1.0)
+        } else {
+            1.0
+        };
+        self.gain = if wanted > self.gain {
+            (self.gain * self.release).min(wanted)
+        } else {
+            wanted
+        };
+        Some((
+            (f64::from(left) * self.gain) as f32,
+            (f64::from(right) * self.gain) as f32,
+        ))
+    }
+}
+
+/// Limits a whole sound in place with the same gain for both channels.
+fn limit(audio: &mut Stereo) {
+    let mut limiter = Limiter::new(audio.rate);
+    let mut left = Vec::with_capacity(audio.frames());
+    let mut right = Vec::with_capacity(audio.frames());
+    for i in 0..audio.frames() {
+        if let Some(frame) = limiter.push(audio.left[i], audio.right[i]) {
+            left.push(frame.0);
+            right.push(frame.1);
+        }
+    }
+    while let Some(frame) = limiter.finish() {
+        left.push(frame.0);
+        right.push(frame.1);
+    }
+    audio.left = left;
+    audio.right = right;
+}
+
 /// What normalising did.
 #[derive(Clone, Copy, Debug, serde::Serialize)]
 pub struct Level {
@@ -265,27 +372,37 @@ pub struct Level {
     pub peak_dbfs: f64,
 }
 
-/// Brings the audio to `target` LUFS, but never further than a sample peak of
-/// [`CEILING_DBFS`]: a loud, short sound ends up quieter than the target instead of clipping.
-// ponytail: sample peak, not true peak, and no limiter; a limiter would let short hits reach the
-// target, add one if games ask for louder effects.
+/// Brings the audio to `target` LUFS. Each pass applies the missing gain, limits the peaks and
+/// measures again: a short, loud hit is kept under [`CEILING_DBFS`] without leaving the rest of
+/// the sound below the target. Stops within [`TOLERANCE_LU`] or after [`MAX_PASSES`] passes.
 #[must_use]
 pub fn normalize(audio: &mut Stereo, target: f64) -> Level {
-    let Some(measured) = loudness(audio) else {
+    let Some(initial) = loudness(audio) else {
         return Level {
             gain_db: 0.0,
             lufs: None,
             peak_dbfs: audio.peak_dbfs(),
         };
     };
-    let gain_db = (target - measured).min(CEILING_DBFS - audio.peak_dbfs());
-    let gain = 10_f64.powf(gain_db / 20.0) as f32;
-    for sample in audio.left.iter_mut().chain(audio.right.iter_mut()) {
-        *sample *= gain;
+    let mut measured = initial;
+    for _ in 0..MAX_PASSES {
+        let step = target - measured;
+        let gain = 10_f64.powf(step / 20.0);
+        for sample in audio.left.iter_mut().chain(audio.right.iter_mut()) {
+            *sample = (f64::from(*sample) * gain) as f32;
+        }
+        limit(audio);
+        let Some(after) = loudness(audio) else { break };
+        let error = (target - after).abs();
+        let progress = (target - measured).abs() - error;
+        measured = after;
+        if error <= TOLERANCE_LU || progress < 0.01 {
+            break;
+        }
     }
     Level {
-        gain_db,
-        lufs: loudness(audio),
+        gain_db: measured - initial,
+        lufs: Some(measured),
         peak_dbfs: audio.peak_dbfs(),
     }
 }
@@ -493,6 +610,49 @@ mod tests {
         let level = normalize(&mut loud, 0.0);
         assert!((level.peak_dbfs - CEILING_DBFS).abs() < 0.01, "{level:?}");
         assert!(level.lufs.unwrap() < 0.0);
+    }
+
+    #[test]
+    fn normalising_without_a_peak_keeps_the_old_gain() {
+        let mut audio = sine(44_100, 2.0, 440.0, 0.05, 0.05);
+        let before = audio.clone();
+        let expected_gain = 10_f64.powf((-16.0 - loudness(&before).unwrap()) / 20.0) as f32;
+        let level = normalize(&mut audio, -16.0);
+        for (got, was) in audio.left.iter().zip(&before.left) {
+            assert!((got - was * expected_gain).abs() < 1e-5, "{got}");
+        }
+        assert!((level.lufs.unwrap() + 16.0).abs() < 0.1, "{level:?}");
+    }
+
+    #[test]
+    fn a_short_full_scale_hit_reaches_the_loudness_target() {
+        let rate = 44_100;
+        let frames = rate as usize * 3;
+        let mut audio = Stereo {
+            rate,
+            left: vec![0.0; frames],
+            right: vec![0.0; frames],
+        };
+        for i in 0..frames {
+            let tone =
+                (std::f64::consts::TAU * 997.0 * i as f64 / f64::from(rate)).sin() as f32 * 0.015;
+            audio.left[i] = tone;
+            audio.right[i] = tone;
+        }
+        // A quiet body with one very short, full-scale hit in the middle.
+        let hit = frames / 2;
+        for i in hit..hit + rate as usize / 200 {
+            audio.left[i] = 1.0;
+            audio.right[i] = 1.0;
+        }
+        let level = normalize(&mut audio, -16.0);
+        println!(
+            "high-crest measurement: {:.2} LUFS, {:.2} dBFS peak",
+            level.lufs.unwrap(),
+            level.peak_dbfs
+        );
+        assert!((level.lufs.unwrap() + 16.0).abs() <= 0.5, "{level:?}");
+        assert!(audio.peak_dbfs() <= CEILING_DBFS + 1e-6, "{level:?}");
     }
 
     #[test]

@@ -282,8 +282,9 @@ Decisions are recorded in [docs/adr](docs/adr), what was looked at before buildi
   tested for the requests they send, not against the services themselves.
 - Descriptions for `sfx` and `music` are read by an English text encoder; German descriptions
   are not understood reliably. No sung lyrics.
-- Loudness is set by sample peak, without a limiter: a short, loud hit can stay below the target
-  instead of clipping.
+- The -1 dBFS ceiling is a sample peak, not a true peak: oversampled peaks can be higher.
+  Short hits are limited instead of holding the whole sound down; loudness is measured again
+  after limiting and corrected in up to four passes, to within 0.5 LU of the target.
 - The app is not sandboxed ([ADR 0003](docs/adr/0003-app-drives-the-command-line.md)).
 
 ## Development

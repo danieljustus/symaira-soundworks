@@ -440,8 +440,9 @@ pub fn render(
         if !path.is_file() {
             continue;
         }
+        // Cached files from the old peak-only normaliser would keep their quiet level.
         let post = format!(
-            "{}|{}|{}|{:.2}|{:.2}|{}",
+            "limiter1|{}|{}|{}|{:.2}|{:.2}|{}",
             job.key, entry.seconds, entry.looped, list.lufs, entry.gain_db, job.file
         );
         let target = out.join(&job.file);
