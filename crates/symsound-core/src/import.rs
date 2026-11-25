@@ -5,6 +5,7 @@
 //! by chapter, PDF goes through `pdftotext`. The result is a script a person
 //! can read and correct before any audio is made.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use crate::audio::run;
@@ -309,6 +310,87 @@ fn epub(path: &Path) -> Result<(Option<String>, String)> {
     Ok((title, parts.join("\n\n")))
 }
 
+/// Digits are the only part of a running title or footer that changes per page.
+fn normalise_digits(line: &str) -> String {
+    line.chars()
+        .map(|c| if c.is_ascii_digit() { '0' } else { c })
+        .collect()
+}
+
+fn page_number_only(line: &str) -> bool {
+    !line.is_empty() && line.chars().all(|c| c.is_ascii_digit())
+}
+
+fn ends_sentence(line: &str) -> bool {
+    let line = line.trim_end_matches(['"', '”', '’', ')', ']']);
+    line.ends_with(['.', '!', '?', ':', ';', '…'])
+}
+
+/// Removes lines that repeat at the top or bottom of most pages and joins a
+/// paragraph that a page break cut in two.
+fn drop_page_furniture(text: &str) -> String {
+    let pages: Vec<Vec<&str>> = text
+        .split('\x0C')
+        .filter_map(|page| {
+            let lines: Vec<&str> = page
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .collect();
+            (!lines.is_empty()).then_some(lines)
+        })
+        .collect();
+    // On a short book nothing is repeated often enough to be layout.
+    let threshold = (pages.len() * 30).div_ceil(100).max(3);
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for page in &pages {
+        let mut seen = HashSet::new();
+        for &line in page.iter().take(2).chain(page.iter().rev().take(2)) {
+            let key = normalise_digits(line);
+            if seen.insert(key.clone()) {
+                *counts.entry(key).or_default() += 1;
+            }
+        }
+    }
+
+    let kept: Vec<Vec<&str>> = pages
+        .iter()
+        .map(|page| {
+            page.iter()
+                .copied()
+                .filter(|line| {
+                    !page_number_only(line)
+                        && counts
+                            .get(&normalise_digits(line))
+                            .is_none_or(|&count| count < threshold)
+                })
+                .collect()
+        })
+        .filter(|page: &Vec<&str>| !page.is_empty())
+        .collect();
+
+    let mut joined = String::new();
+    let mut previous: Option<&str> = None;
+    for page in &kept {
+        if !joined.is_empty() {
+            let continuous = previous.is_some_and(|line| !ends_sentence(line))
+                && page
+                    .first()
+                    .is_some_and(|line| line.chars().next().is_some_and(char::is_lowercase));
+            // A blank line ends a paragraph; consecutive lines are joined by reflow().
+            if !continuous {
+                joined.push('\n');
+            }
+        }
+        for &line in page {
+            joined.push_str(line);
+            joined.push('\n');
+            previous = Some(line);
+        }
+    }
+    reflow(&joined)
+}
+
 /// Joins the hard line breaks of extracted PDF text back into paragraphs.
 fn reflow(text: &str) -> String {
     let mut paragraphs: Vec<String> = Vec::new();
@@ -460,7 +542,6 @@ pub fn import(path: &Path) -> Result<Imported> {
                 &[
                     "-enc".as_ref(),
                     "UTF-8".as_ref(),
-                    "-nopgbrk".as_ref(),
                     path.as_os_str(),
                     "-".as_ref(),
                 ],
@@ -472,8 +553,8 @@ pub fn import(path: &Path) -> Result<Imported> {
                 other => other,
             })?;
             (
-                reflow(&String::from_utf8_lossy(&text)),
-                "PDF text extracted; check for page headers, footnotes and broken lines".to_owned(),
+                reflow(&drop_page_furniture(&String::from_utf8_lossy(&text))),
+                "PDF text extracted; check for footnotes and broken lines".to_owned(),
             )
         }
         _ => {
@@ -530,6 +611,54 @@ mod tests {
         assert_eq!(
             reflow(text),
             "Dies ist ein Absatz mit Zeilenumbruch und E-Mail- Adresse.\n\nZweiter Absatz hier."
+        );
+    }
+
+    // Fixture: a four-page PDF built from hand-written text with
+    // `cupsfilter -m application/pdf`, then the exact call import() uses,
+    // `pdftotext -enc UTF-8 book.pdf -`. Its form feeds are kept in the file.
+    #[test]
+    fn pdf_running_header_and_page_numbers_are_removed() {
+        let text = include_str!("../tests/fixtures/pdf-with-headers.txt");
+        assert_eq!(text.matches('\x0C').count(), 4);
+        let script = reflow(&drop_page_furniture(text));
+        assert!(!script.contains("REISEBUCH"));
+        assert!(!script.contains("Seite "));
+        assert_eq!(
+            script,
+            "Kapitel 1: Die Abreise Der Zug fuhr durch die Ebene, und die Felder zogen an den \
+             Fenstern vorbei. Die Reisenden saßen schweigend in ihren Abteilen. Niemand sprach, \
+             bis der Schaffner die Türen öffnete und nach den Fahrkarten fragte. Der Himmel war \
+             grau, und es roch nach Regen. Die Strecke führte durch kleine Dörfer. Im nächsten \
+             Ort hielt der Zug, und eine Frau stieg mit einem Korb ein. Und sie setzte sich \
+             neben den Fensterplatz, als der Zug wieder anfuhr und der erste Regen begann, als \
+             sie neben dem Fensterplatz saß. Der Regen schlug gegen die Scheiben, und die Frau \
+             bot dem Jungen gegenüber eine Birne an. Er nahm sie dankbar an und fragte, wie \
+             weit es noch bis zum Meer sei. Die Frau lachte und sagte, sie seien noch eine \
+             halbe Stunde entfernt. Dann wurde es still im Abteil.\n\n\
+             Kapitel 2: Am Hafen Das Meer lag grau und still hinter den Dämmen. Die \
+             Fischerboote schwankten leise im Wasser, und die Möwen schrien über den Masten. \
+             Die Reisenden stiegen aus und suchten das Gasthaus am Hafen. Der Wirt teilte \
+             ihnen ein Zimmer zu, dessen Fenster auf den Hafen ging.\n\n\
+             In der Nacht wachte der Junge auf, weil draußen ein Sturm losbrach. Die \
+             Dachziegel klapperten, und das Licht der Laterne bewegte sich. Am Morgen war der \
+             Himmel klar, und die Boote fuhren hinaus. Die Reise ging weiter, und niemand \
+             dachte mehr an den Regen."
+        );
+    }
+
+    // Fixture: the same tools as above, but a two-page PDF without a running
+    // header; a line seen once is not repeated often enough to be removed.
+    #[test]
+    fn pdf_short_document_keeps_every_line() {
+        let text = include_str!("../tests/fixtures/pdf-short.txt");
+        assert_eq!(text.matches('\x0C').count(), 2);
+        assert_eq!(
+            reflow(&drop_page_furniture(text)),
+            "EIN KURZER TEXT Die erste Seite enthält nur zwei Sätze. Sie enden hier und sind \
+             vollständig.\n\n\
+             Die zweite Seite hat ebenfalls kurzen Text. Er endet mit einem Punkt und bleibt \
+             stehen."
         );
     }
 
