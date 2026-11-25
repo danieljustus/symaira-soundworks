@@ -82,7 +82,8 @@ pub fn env_var(name: &str) -> Option<std::ffi::OsString> {
 }
 
 /// Directory of the configuration, honouring `SYMSOUND_CONFIG_DIR` and XDG. A configuration
-/// from before the renaming (`~/.config/symvoice`) is used while the new folder does not exist.
+/// from before the renaming (`~/.config/symvoice`) is used while the new folder does not exist
+/// or holds neither a `config.toml` nor a voice; when both hold data a warning goes to stderr.
 #[must_use]
 pub fn config_dir() -> PathBuf {
     if let Some(dir) = env_var("CONFIG_DIR") {
@@ -91,7 +92,40 @@ pub fn config_dir() -> PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map_or_else(|| home().join(".config"), PathBuf::from);
-    current_or_former(&base.join("symsound"), &base.join("symvoice"))
+    let (current, former) = (base.join("symsound"), base.join("symvoice"));
+    let (dir, both) = choose_config_dir(&current, &former);
+    if both {
+        static WARNED: std::sync::Once = std::sync::Once::new();
+        WARNED.call_once(|| {
+            eprintln!(
+                "warning: both {} and {} hold a configuration or voices; using {}. Move your voices \
+                 over or remove the folder you no longer use.",
+                current.display(),
+                former.display(),
+                current.display()
+            );
+        });
+    }
+    dir
+}
+
+/// A configuration folder holds something of its own: a `config.toml` or at least one voice.
+fn has_own_data(dir: &Path) -> bool {
+    dir.join("config.toml").is_file()
+        || std::fs::read_dir(dir.join("voices")).is_ok_and(|mut entries| {
+            entries.any(|e| e.is_ok_and(|e| !e.file_name().to_string_lossy().starts_with('.')))
+        })
+}
+
+/// Like [`current_or_former`], but an existing folder under the new name that holds nothing of
+/// its own does not hide the library under the old name. The flag is true when both hold data.
+fn choose_config_dir(current: &Path, former: &Path) -> (PathBuf, bool) {
+    let former_has_data = has_own_data(former);
+    if former_has_data && !has_own_data(current) {
+        (former.to_path_buf(), false)
+    } else {
+        (current_or_former(current, former), former_has_data)
+    }
 }
 
 /// `current` unless only `former` exists: data written under the old name stays in use and is
@@ -206,6 +240,31 @@ base_url = "http://127.0.0.1:8080/v1"
         assert_eq!(current_or_former(&current, &former), former);
         std::fs::create_dir(&current).unwrap();
         assert_eq!(current_or_former(&current, &former), current);
+    }
+
+    #[test]
+    fn an_empty_new_folder_does_not_hide_the_former_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let current = dir.path().join("symsound");
+        let former = dir.path().join("symvoice");
+        std::fs::create_dir_all(former.join("voices/mira")).unwrap();
+        std::fs::create_dir_all(current.join("voices")).unwrap();
+        std::fs::write(current.join("voices/.DS_Store"), "").unwrap();
+        assert_eq!(
+            choose_config_dir(&current, &former),
+            (former.clone(), false)
+        );
+
+        // Once the new folder holds a voice of its own it wins, and both holding data is flagged.
+        std::fs::create_dir(current.join("voices/erzaehlerin")).unwrap();
+        assert_eq!(
+            choose_config_dir(&current, &former),
+            (current.clone(), true)
+        );
+
+        // Without a former library nothing is flagged.
+        std::fs::remove_dir_all(&former).unwrap();
+        assert_eq!(choose_config_dir(&current, &former), (current, false));
     }
 
     #[test]
