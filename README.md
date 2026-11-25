@@ -295,7 +295,9 @@ make engine        # the Swift model worker
 make apple-check   # Swift tests, app build, texts, interface review
 ```
 
-Build output goes outside the repository (see the `Makefile`).
+Build output goes outside the repository (see the `Makefile`). GitHub Actions runs the same
+format, Clippy and test steps of the Rust workspace on Linux for every push to `main`; the
+worker and the app are checked locally.
 
 ## License
 
