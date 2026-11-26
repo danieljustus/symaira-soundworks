@@ -355,6 +355,11 @@ pub struct Project {
     pub schema: u32,
     pub title: Option<String>,
     pub author: Option<String>,
+    /// Cover image from the head, as written there (relative to the script).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub narrator: Option<String>,
     pub language: String,
     pub seconds: f64,
     pub counts: Counts,
@@ -1211,6 +1216,8 @@ pub fn render(
         schema: SCHEMA_VERSION,
         title: plan.title.clone(),
         author: plan.author.clone(),
+        cover: plan.cover.clone(),
+        narrator: plan.narrator.clone(),
         language: plan.language.clone(),
         seconds,
         counts: totals,

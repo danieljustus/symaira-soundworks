@@ -45,6 +45,10 @@ public struct PlanWarning: Decodable, Sendable, Equatable {
 public struct Project: Decodable, Sendable, Equatable {
     public var title: String?
     public var author: String?
+    /// Cover image from the head of the script, as written there (relative to the script).
+    public var cover: String?
+    /// Narrator from the head, written as album artist and composer when exporting.
+    public var narrator: String?
     public var language: String
     public var seconds: Double
     public var counts: Counts
@@ -455,5 +459,17 @@ extension JSONDecoder {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return decoder
+    }
+}
+
+/// What `prepare --cast` found: the speakers it marked and the lines of paragraphs with speech it
+/// left with the narrator.
+public struct CastOutcome: Sendable, Equatable {
+    public var names: [String]
+    public var unattributed: [Int]
+
+    public init(names: [String], unattributed: [Int]) {
+        self.names = names
+        self.unattributed = unattributed
     }
 }

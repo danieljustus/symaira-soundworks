@@ -332,6 +332,36 @@ public final class AppModel {
         }
     }
 
+    /// The cover image named in the head of the script, resolved next to the script.
+    var coverFile: URL? {
+        guard let script, let cover = info?.project.cover else { return nil }
+        return URL(fileURLWithPath: cover, relativeTo: script.deletingLastPathComponent()).standardizedFileURL
+    }
+
+    /// Names an image as the cover in the head of the script, or with `nil` removes it. An image
+    /// in the folder of the script (or below it) is written relative to the script, so the folder
+    /// can move.
+    func setCover(_ image: URL?) async {
+        guard let script, await saveText() else { return }
+        let folder = script.deletingLastPathComponent().standardizedFileURL.path + "/"
+        let value = image.map { image -> String in
+            let path = image.standardizedFileURL.path
+            return path.hasPrefix(folder) ? String(path.dropFirst(folder.count)) : path
+        }
+        await edit(wholeScript: true) { client, script in
+            try await client.setHead(script: script, cover: value ?? "")
+        }?.value
+    }
+
+    /// Sets the narrator in the head of the script; an empty name removes it.
+    func setNarrator(_ name: String) async {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name != (info?.project.narrator ?? ""), await saveText() else { return }
+        await edit(wholeScript: true) { client, script in
+            try await client.setHead(script: script, narrator: name)
+        }?.value
+    }
+
     /// Reads the script again and lays out every chapter.
     func reload() async {
         await refresh(wholeScript: true)
@@ -622,12 +652,13 @@ public final class AppModel {
 
     /// Sends one change to the script and shows the result. The script as it was goes onto the
     /// undo stack, so ⌘Z takes any edit back.
+    @discardableResult
     private func edit(
         wholeScript: Bool = false, _ change: @escaping @Sendable (SymsoundClient, URL) async throws -> Void
-    ) {
-        guard let client, let script, !isApplying, !isRendering else { return }
+    ) -> Task<Void, Never>? {
+        guard let client, let script, !isApplying, !isRendering else { return nil }
         isApplying = true
-        Task {
+        return Task {
             defer { isApplying = false }
             let before = try? Data(contentsOf: script)
             do {
@@ -779,14 +810,18 @@ public final class AppModel {
     // MARK: Import and voices
 
     /// Makes a script from a document and opens it. Returns what went wrong, if anything.
-    func importDocument(_ document: URL, voice: String?, expand: Bool, direct: Bool) async -> String? {
+    func importDocument(
+        _ document: URL, voice: String?, expand: Bool, direct: Bool, cast: Bool = false
+    ) async -> String? {
         guard let client else { return L("The symsound command line tool was not found. Set its path in Settings.") }
         do {
             let script = try await client.importDocument(document, voice: voice, replace: true)
-            if expand || direct {
-                try await client.prepare(script: script, expand: expand, direct: direct)
+            var found: CastOutcome?
+            if expand || direct || cast {
+                found = try await client.prepare(script: script, expand: expand, direct: direct, cast: cast)
             }
             await open(script)
+            if let found { notice = Self.castNotice(found) }
             return nil
         } catch {
             return describe(error)
@@ -794,6 +829,20 @@ public final class AppModel {
     }
 
     private var missingTool: String { L("The symsound command line tool was not found. Set its path in Settings.") }
+
+    /// Says which speakers were marked and how many paragraphs with speech stay with the narrator.
+    static func castNotice(_ found: CastOutcome) -> Notice {
+        let rest = found.unattributed.count
+        if found.names.isEmpty {
+            return Notice(message: L("No speakers were found in the dialogue."), tone: .informative)
+        }
+        let names = found.names.joined(separator: ", ")
+        return Notice(
+            message: rest == 0
+                ? L("Speakers marked: %@.", names)
+                : L("Speakers marked: %@. %d paragraphs with speech stay with the narrator.", names, rest),
+            tone: .informative)
+    }
 
     /// A new empty folder for a draft voice in the temporary directory.
     func newDraftFolder() -> URL {

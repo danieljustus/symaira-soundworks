@@ -6,7 +6,8 @@ import Testing
 
 /// A stand-in for `symsound` that answers the commands the app sends: `layout` with a prepared
 /// answer, `edit pause` by writing the length into the script, `write` by copying the text
-/// (refusing text with BAD in it), `cast` with one speaker who has no voice yet, `voice add` by noting its arguments and `voice import` by
+/// (refusing text with BAD in it), `cast` with one speaker who has no voice yet, `edit head` by noting its arguments, `import`
+/// with the script, `prepare` with what a cast pass found, `voice add` by noting its arguments and `voice import` by
 /// refusing the file. It lets the state of the app be
 /// tested without a voice model.
 private struct Stage {
@@ -63,7 +64,10 @@ private struct Stage {
         shift
         case "$1" in
           layout) cat "$here/layout.json" ;;
-          edit) printf '[%s]' "$7" >> "$3"; echo '{"result":"edited","changed":true,"script":"x"}' ;;
+          edit) if [ "$2" = head ]; then echo "$@" > "$here/edit-head.txt"; fi
+                printf '[%s]' "$7" >> "$3"; echo '{"result":"edited","changed":true,"script":"x"}' ;;
+          import) echo '{"result":"imported","script":"'"$here"'/book.voice.md"}' ;;
+          prepare) echo '{"result":"prepared","script":"x","passes":[{"pass":"cast","paragraphs":3,"changed":2,"rejected":[],"names":["anna","holmes"],"unattributed":[7]}]}' ;;
           write) if grep -q BAD "$4"; then echo '{"result":"error","error":"not a script"}'; exit 1; fi
                  cp "$4" "$2"; echo '{"result":"edited","changed":true,"script":"x"}' ;;
           cast) echo '{"result":"cast","script":"x","default":"yan","library":["mira","yan"],"speakers":[{"name":"anna","voice":null,"source":"missing","ready":false}]}' ;;
@@ -320,4 +324,44 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
 
     let refused = await model.importVoice(stage.dir.appendingPathComponent("x.symvoice"), name: "anna", replace: false)
     #expect(refused == "voice file: the recording does not match its checksum")
+}
+
+@MainActor
+@Test func coverAndNarratorGoIntoTheHeadAndCastingSaysWhatItFound() async throws {
+    let stage = try Stage()
+    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    let model = AppModel(defaults: stage.defaults)
+    model.start()
+    try await eventually("the chapter is shown") { model.chapter != nil }
+    let noted = stage.dir.appendingPathComponent("edit-head.txt")
+    func sent() -> String? { try? String(contentsOf: noted, encoding: .utf8) }
+
+    // An image in the folder of the script is named relative to it, so the folder can move.
+    let image = stage.dir.appendingPathComponent("bilder/umschlag.png")
+    try FileManager.default.createDirectory(at: image.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data([0x89, 0x50]).write(to: image)
+    await model.setCover(image)
+    #expect(sent() == "edit head \(stage.script.path) --cover bilder/umschlag.png\n")
+    // One elsewhere keeps its full path; removing sends an empty value.
+    await model.setCover(URL(fileURLWithPath: "/Users/someone/cover.jpg"))
+    #expect(sent() == "edit head \(stage.script.path) --cover /Users/someone/cover.jpg\n")
+    await model.setCover(nil)
+    #expect(sent() == "edit head \(stage.script.path) --cover \n")
+
+    await model.setNarrator("  Daniel Justus ")
+    #expect(sent() == "edit head \(stage.script.path) --narrator Daniel Justus\n")
+    // A narrator the script already has is not written again.
+    try FileManager.default.removeItem(at: noted)
+    await model.setNarrator("")
+    #expect(sent() == nil)
+    #expect(model.notice == nil)
+
+    let problem = await model.importDocument(
+        stage.dir.appendingPathComponent("buch.txt"), voice: nil, expand: false, direct: false, cast: true)
+    #expect(problem == nil)
+    #expect(
+        model.notice
+            == Notice(
+                message: L("Speakers marked: %@. %d paragraphs with speech stay with the narrator.", "anna, holmes", 1),
+                tone: .informative))
 }

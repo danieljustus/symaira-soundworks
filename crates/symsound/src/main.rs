@@ -433,6 +433,17 @@ enum EditWhat {
         #[arg(long)]
         voice: Option<String>,
     },
+    /// Set the cover image or the narrator in the head of the script; an empty value removes it
+    Head {
+        /// Script file
+        script: PathBuf,
+        /// Image for exports, relative to the script or absolute
+        #[arg(long)]
+        cover: Option<String>,
+        /// Narrator, written as album artist and composer in exports
+        #[arg(long)]
+        narrator: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -1636,6 +1647,24 @@ fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
             script::parse(&edited)?;
             return write_edit(path, &source, &edited, json);
         }
+        EditWhat::Head {
+            script: path,
+            cover,
+            narrator,
+        } => {
+            if cover.is_none() && narrator.is_none() {
+                return Err(other("give --cover, --narrator or both"));
+            }
+            let source = std::fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
+            let mut edited = source.clone();
+            for (key, value) in [("cover", cover), ("narrator", narrator)] {
+                if let Some(value) = value {
+                    edited = edit::set_head(&edited, key, Some(value))?;
+                }
+            }
+            script::parse(&edited)?;
+            return write_edit(path, &source, &edited, json);
+        }
         EditWhat::Sound { .. } | EditWhat::AddSound { .. } => unreachable!("handled above"),
     };
     let segment_of = |what: &EditWhat| match what {
@@ -1644,7 +1673,10 @@ fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
         | EditWhat::Style { at, .. }
         | EditWhat::Text { at, .. }
         | EditWhat::Speaker { at, .. } => at.segment,
-        EditWhat::Cast { .. } | EditWhat::Sound { .. } | EditWhat::AddSound { .. } => {
+        EditWhat::Cast { .. }
+        | EditWhat::Head { .. }
+        | EditWhat::Sound { .. }
+        | EditWhat::AddSound { .. } => {
             unreachable!("handled above")
         }
     };
@@ -1681,7 +1713,10 @@ fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
         EditWhat::Speaker { speaker, .. } => {
             edit::set_speaker(source, script, plan, at.segment, speaker.as_deref())?
         }
-        EditWhat::Cast { .. } | EditWhat::Sound { .. } | EditWhat::AddSound { .. } => {
+        EditWhat::Cast { .. }
+        | EditWhat::Head { .. }
+        | EditWhat::Sound { .. }
+        | EditWhat::AddSound { .. } => {
             unreachable!("handled above")
         }
     };

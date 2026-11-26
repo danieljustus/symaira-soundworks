@@ -17,6 +17,7 @@ struct ImportPage: View {
     @State private var voice = ""
     @State private var expand = false
     @State private var direct = false
+    @State private var cast = false
     @State private var working = false
     @State private var problem: String?
 
@@ -41,7 +42,7 @@ struct ImportPage: View {
                     .foregroundStyle(SymairaTokens.ink3)
             } else if working {
                 Text(
-                    expand || direct
+                    expand || direct || cast
                         ? L("Reading the document and asking the language model…") : L("Reading the document…")
                 )
                 .symairaText(.caption)
@@ -83,6 +84,13 @@ struct ImportPage: View {
                 ) {
                     switchControl($direct, L("Add Directions, Emphasis and Pauses"))
                 }
+                SymairaFormDivider()
+                SymairaFormRow(
+                    L("Mark Speakers in Dialogue"),
+                    description: L("Adds @name: to paragraphs that are only speech. Speech inside narration stays with the narrator.")
+                ) {
+                    switchControl($cast, L("Mark Speakers in Dialogue"))
+                }
             }
             .disabled(!hasLanguageModel)
         }
@@ -112,7 +120,7 @@ struct ImportPage: View {
         Task {
             problem = await model.importDocument(
                 document, voice: voice.isEmpty ? nil : voice, expand: expand && hasLanguageModel,
-                direct: direct && hasLanguageModel)
+                direct: direct && hasLanguageModel, cast: cast && hasLanguageModel)
             working = false
         }
     }

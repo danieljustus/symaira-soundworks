@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SymairaTheme
+import UniformTypeIdentifiers
 import VoiceKit
 
 // Parts of the studio that an audio editor has around its track: the amplitude scale, an overview
@@ -325,14 +326,22 @@ struct TransportKeys: NSViewRepresentable {
 /// Options for `symsound export`, then the save panel.
 struct ExportSheet: View {
     @Environment(AppModel.self) private var model
+    @State private var narrator = ""
 
     var body: some View {
         @Bindable var model = model
         let options = model.exportOptions
         SymairaSheetScaffold(
             title: L("Export"), dismiss: { model.showsExport = false }, primaryTitle: L("Choose Destination…"),
-            primary: { model.export() }
+            primary: {
+                // A narrator typed without Return still goes into the script before the export.
+                Task {
+                    await model.setNarrator(narrator)
+                    model.export()
+                }
+            }
         ) {
+            bookSection
             SymairaFormSection(L("File")) {
                 SymairaFormRow(
                     L("Audible (ACX)"),
@@ -413,7 +422,56 @@ struct ExportSheet: View {
                 }
             }
         }
-        .frame(width: 580, height: 680)
+        .frame(width: 580, height: 760)
+        .onAppear { narrator = model.info?.project.narrator ?? "" }
+    }
+
+    /// Cover and narrator live in the head of the script, so every export of it carries them.
+    private var bookSection: some View {
+        SymairaFormSection(
+            L("Book"),
+            footer: L("Written into the head of the script. M4B, M4A and MP3 carry the cover for players such as Apple Books; Audible takes its cover separately.")
+        ) {
+            SymairaFormRow(L("Cover"), description: coverDescription) {
+                HStack(spacing: SymairaSpacing.small) {
+                    if let file = model.coverFile, let image = NSImage(contentsOf: file) {
+                        Image(nsImage: image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: 32, height: 32)
+                            .clipShape(RoundedRectangle(cornerRadius: SymairaTokens.Radius.sm))
+                            .accessibilityHidden(true)
+                    }
+                    if model.coverFile != nil {
+                        Button(L("Remove")) { Task { await model.setCover(nil) } }
+                            .symairaButtonStyle(.secondary)
+                    }
+                    Button(L("Choose Image…"), action: chooseCover)
+                        .symairaButtonStyle(.secondary)
+                }
+            }
+            SymairaFormDivider()
+            SymairaFormRow(L("Narrator"), description: L("Shown as album artist and composer.")) {
+                TextField(L("Name"), text: $narrator)
+                    .textFieldStyle(.symaira)
+                    .frame(width: 200)
+                    .onSubmit { Task { await model.setNarrator(narrator) } }
+                    .accessibilityLabel(L("Narrator"))
+            }
+        }
+    }
+
+    private var coverDescription: String {
+        guard let file = model.coverFile else { return L("No cover yet.") }
+        return FileManager.default.fileExists(atPath: file.path)
+            ? file.lastPathComponent : L("%@ was not found.", file.lastPathComponent)
+    }
+
+    private func chooseCover() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png, .jpeg, .gif, .webP, .bmp, .tiff]
+        if let script = model.script { panel.directoryURL = script.deletingLastPathComponent() }
+        if panel.runModal() == .OK, let url = panel.url { Task { await model.setCover(url) } }
     }
 
     private func formatDescription(_ format: ExportOptions.Format) -> String {

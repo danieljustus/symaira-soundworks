@@ -204,12 +204,32 @@ public struct SymsoundClient: Sendable {
         return URL(fileURLWithPath: try await run(Written.self, arguments, timeout: 300).script)
     }
 
-    /// Lets the configured language model rework a script in place.
-    public func prepare(script: URL, expand: Bool, direct: Bool) async throws {
+    /// Lets the configured language model rework a script in place. With `cast` it also marks
+    /// the speakers of pure dialogue paragraphs and returns what it found.
+    @discardableResult
+    public func prepare(script: URL, expand: Bool, direct: Bool, cast: Bool = false) async throws -> CastOutcome? {
+        struct Pass: Decodable {
+            var pass: String
+            var names: [String]?
+            var unattributed: [Int]?
+        }
+        struct Answer: Decodable { var passes: [Pass] }
         var arguments = ["prepare", script.path, "--in-place"]
         if expand { arguments.append("--expand") }
         if direct { arguments.append("--direct") }
-        _ = try await run(Ignored.self, arguments, timeout: 3600)
+        if cast { arguments.append("--cast") }
+        let answer = try await run(Answer.self, arguments, timeout: 3600)
+        return answer.passes.first { $0.pass == "cast" }
+            .map { CastOutcome(names: $0.names ?? [], unattributed: $0.unattributed ?? []) }
+    }
+
+    /// Sets the cover image or the narrator in the head of the script; an empty value removes it,
+    /// `nil` leaves it as it is.
+    public func setHead(script: URL, cover: String? = nil, narrator: String? = nil) async throws {
+        var arguments = ["edit", "head", script.path]
+        if let cover { arguments += ["--cover", cover] }
+        if let narrator { arguments += ["--narrator", narrator] }
+        _ = try await run(Ignored.self, arguments)
     }
 
     /// Makes takes of a sound from a description into a folder, the way a script mark with

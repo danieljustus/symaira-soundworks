@@ -78,6 +78,8 @@ fn project() -> Project {
         schema: symsound_core::SCHEMA_VERSION,
         title: Some("Testbuch".to_owned()),
         author: Some("Autor".to_owned()),
+        cover: None,
+        narrator: None,
         language: "de".to_owned(),
         seconds: 1.0,
         counts: counts.clone(),

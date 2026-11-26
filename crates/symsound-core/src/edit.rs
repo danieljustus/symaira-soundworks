@@ -298,6 +298,73 @@ pub fn set_speaker(
     Ok(splice(source, vec![(span, prefix)]))
 }
 
+/// Keys of the head that [`set_head`] may write: plain one-line values.
+pub const HEAD_KEYS: [&str; 2] = ["cover", "narrator"];
+
+/// Sets a one-line key of the head (`cover:`, `narrator:`), or with `None` removes it. The rest
+/// of the head stays as written; a script without a head gets one.
+///
+/// # Errors
+/// Returns an error for a key other than [`HEAD_KEYS`] or a value with a line break.
+pub fn set_head(source: &str, key: &str, value: Option<&str>) -> Result<String> {
+    if !HEAD_KEYS.contains(&key) {
+        return Err(edit_error(format!(
+            "only {} can be set this way",
+            HEAD_KEYS.join(" and ")
+        )));
+    }
+    let value = value.map(str::trim).filter(|v| !v.is_empty());
+    if value.is_some_and(|v| v.contains(['\n', '\r'])) {
+        return Err(edit_error(format!("{key} is one line")));
+    }
+    let line = value.map(|v| format!("{key}: {}\n", yaml_scalar(v)));
+    let (yaml, _) = crate::script::split_front_matter(source);
+    let Some(yaml) = yaml else {
+        return Ok(match line {
+            Some(line) => format!("---\n{line}---\n\n{source}"),
+            None => source.to_owned(),
+        });
+    };
+    let base = yaml.as_ptr() as usize - source.as_ptr() as usize;
+    let mut offset = base;
+    for existing in yaml.split_inclusive('\n') {
+        let start = offset;
+        offset += existing.len();
+        let is_key = existing
+            .strip_prefix(key)
+            .is_some_and(|rest| rest.starts_with(':'));
+        if is_key {
+            return Ok(splice(
+                source,
+                vec![(Span::new(start, offset), line.unwrap_or_default())],
+            ));
+        }
+    }
+    let end = base + yaml.len();
+    Ok(splice(
+        source,
+        vec![(Span::new(end, end), line.unwrap_or_default())],
+    ))
+}
+
+/// A value as YAML reads it back unchanged: plain when that is safe, else double-quoted.
+fn yaml_scalar(value: &str) -> String {
+    let plain = !value.contains(": ")
+        && !value.contains(" #")
+        && !value.ends_with(':')
+        && !value.starts_with(|c: char| "-?:,[]{}#&*!|>'\"%@`".contains(c))
+        && !matches!(
+            value.to_ascii_lowercase().as_str(),
+            "true" | "false" | "yes" | "no" | "on" | "off" | "null" | "~"
+        )
+        && value.parse::<f64>().is_err();
+    if plain {
+        value.to_owned()
+    } else {
+        format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+    }
+}
+
 /// Names a voice for a speaker in the head of the script (`voices:`), or with
 /// `None` removes the entry so the name refers to the library voice of that
 /// name again. The rest of the head stays as written.
@@ -519,6 +586,37 @@ mod tests {
     use crate::plan::Takes;
     use crate::script::SoundLayer;
     use crate::voice::VoiceBook;
+
+    #[test]
+    fn head_keys_are_set_replaced_and_removed_without_touching_the_rest() {
+        let source = "---\ntitle: Der Bootsmann\nvoices:\n  anna: mira\n---\nText.\n";
+        let with = set_head(source, "cover", Some("bilder/umschlag.png")).unwrap();
+        assert_eq!(
+            with,
+            "---\ntitle: Der Bootsmann\nvoices:\n  anna: mira\ncover: bilder/umschlag.png\n---\nText.\n"
+        );
+        let narrated = set_head(&with, "narrator", Some("Anna: die Erzählerin")).unwrap();
+        let meta = crate::script::parse(&narrated).unwrap().meta;
+        assert_eq!(meta.cover.as_deref(), Some("bilder/umschlag.png"));
+        assert_eq!(meta.narrator.as_deref(), Some("Anna: die Erzählerin"));
+        let replaced = set_head(&narrated, "cover", Some("neu.jpg")).unwrap();
+        assert!(replaced.contains("cover: neu.jpg\n") && !replaced.contains("umschlag"));
+        let removed = set_head(
+            &set_head(&replaced, "cover", None).unwrap(),
+            "narrator",
+            Some(" "),
+        )
+        .unwrap();
+        assert_eq!(removed, source);
+        assert!(set_head(source, "title", Some("x")).is_err());
+    }
+
+    #[test]
+    fn a_script_without_a_head_gets_one_for_a_cover() {
+        let with = set_head("Text.\n", "cover", Some("umschlag.png")).unwrap();
+        assert_eq!(with, "---\ncover: umschlag.png\n---\n\nText.\n");
+        assert_eq!(set_head("Text.\n", "cover", None).unwrap(), "Text.\n");
+    }
 
     fn load(source: &str) -> (Script, Plan) {
         let tmp = tempfile::tempdir().unwrap();

@@ -81,6 +81,16 @@
         }
       }
     },
+    "%@ was not found.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ wurde nicht gefunden."
+          }
+        }
+      }
+    },
     "%@, not made yet. Render to make it.": {
       "localizations": {
         "de": {
@@ -391,6 +401,16 @@
         }
       }
     },
+    "Adds @name: to paragraphs that are only speech. Speech inside narration stays with the narrator.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setzt @name: vor Absätze, die nur wörtliche Rede sind. Rede innerhalb der Erzählung bleibt beim Erzähler."
+          }
+        }
+      }
+    },
     "Adult": {
       "localizations": {
         "de": {
@@ -591,6 +611,16 @@
         }
       }
     },
+    "Book": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buch"
+          }
+        }
+      }
+    },
     "Calmer": {
       "localizations": {
         "de": {
@@ -727,6 +757,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dokument wählen…"
+          }
+        }
+      }
+    },
+    "Choose Image…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bild auswählen …"
           }
         }
       }
@@ -957,6 +997,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kühler"
+          }
+        }
+      }
+    },
+    "Cover": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cover"
           }
         }
       }
@@ -1871,6 +1921,16 @@
         }
       }
     },
+    "Mark Speakers in Dialogue": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprecher im Dialog markieren"
+          }
+        }
+      }
+    },
     "Middle-Aged": {
       "localizations": {
         "de": {
@@ -2101,6 +2161,16 @@
         }
       }
     },
+    "No cover yet.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch kein Cover."
+          }
+        }
+      }
+    },
     "No language model is set up. Set [llm] in the symsound configuration to use these.": {
       "localizations": {
         "de": {
@@ -2117,6 +2187,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "In diesem Kapitel ist keine Pause gesetzt. Wähle eine Pause in der Spur aus, um eine zu setzen."
+          }
+        }
+      }
+    },
+    "No speakers were found in the dialogue.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im Dialog wurden keine Sprecher gefunden."
           }
         }
       }
@@ -2811,6 +2891,16 @@
         }
       }
     },
+    "Remove": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entfernen"
+          }
+        }
+      }
+    },
     "Remove Mark": {
       "localizations": {
         "de": {
@@ -3321,6 +3411,16 @@
         }
       }
     },
+    "Shown as album artist and composer.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erscheint als Albuminterpret und Komponist."
+          }
+        }
+      }
+    },
     "Slightly %@": {
       "localizations": {
         "de": {
@@ -3397,6 +3497,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sprecherrollen"
+          }
+        }
+      }
+    },
+    "Speakers marked: %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprecher markiert: %@."
+          }
+        }
+      }
+    },
+    "Speakers marked: %@. %d paragraphs with speech stay with the narrator.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprecher markiert: %@. %d Absätze mit wörtlicher Rede bleiben beim Erzähler."
           }
         }
       }
@@ -4277,6 +4397,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Schreib einen Podcast oder ein Hörbuch ab der ersten Zeile, füg einen Text ein, öffne ein Skript oder mach unter Import aus einem Dokument eins."
+          }
+        }
+      }
+    },
+    "Written into the head of the script. M4B, M4A and MP3 carry the cover for players such as Apple Books; Audible takes its cover separately.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Steht im Kopf des Skripts. M4B, M4A und MP3 tragen das Cover für Player wie Apple Books; Audible nimmt sein Cover getrennt entgegen."
           }
         }
       }

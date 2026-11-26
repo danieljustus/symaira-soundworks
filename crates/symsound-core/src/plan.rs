@@ -202,6 +202,9 @@ impl Chapter {
 pub struct Plan {
     pub title: Option<String>,
     pub author: Option<String>,
+    /// Cover image named in the head, as written there (relative to the script).
+    pub cover: Option<String>,
+    pub narrator: Option<String>,
     pub language: String,
     pub trim: bool,
     pub chapters: Vec<Chapter>,
@@ -931,6 +934,8 @@ pub fn build<'a>(
     Ok(Plan {
         title: meta.title.clone(),
         author: meta.author.clone(),
+        cover: meta.cover.clone(),
+        narrator: meta.narrator.clone(),
         language: meta.language.clone(),
         trim: meta.trim,
         chapters,
