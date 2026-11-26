@@ -3221,16 +3221,6 @@
         }
       }
     },
-    "Select a range or a sentence to zoom to it.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wähle einen Bereich oder einen Satz, um darauf zu zoomen."
-          }
-        }
-      }
-    },
     "Select a sentence, a pause or a sound in the track or in the script to change it. Drag the right edge of a pause in the track to make it longer or shorter.": {
       "localizations": {
         "de": {
@@ -3377,26 +3367,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ganzes Kapitel zeigen"
-          }
-        }
-      }
-    },
-    "Show the selection (⌘E)": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Auswahl zeigen (⌘E)"
-          }
-        }
-      }
-    },
-    "Show the whole chapter (⌘0)": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ganzes Kapitel zeigen (⌘0)"
           }
         }
       }
@@ -4337,16 +4307,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wohin soll das Skript? Sein Audio liegt in einem Ordner daneben."
-          }
-        }
-      }
-    },
-    "Whole Chapter": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ganzes Kapitel"
           }
         }
       }

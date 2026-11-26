@@ -105,6 +105,8 @@ struct VoiceDesigner: View {
                 }
             }
             .formStyle(.grouped)
+            // Form rows are tools (workbench tier); the sheet footer is the page tier (CTRL-1).
+            .symairaControlTier(.workbench)
             .safeAreaInset(edge: .top) {
                 if let problem {
                     SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
@@ -115,13 +117,16 @@ struct VoiceDesigner: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L("Cancel"), action: close)
+                        .symairaButtonStyle(.secondary)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(primaryTitle) { if showsChosen { save() } else { make() } }
+                        .symairaButtonStyle(.primary)
                         .disabled(primaryDisabled)
                 }
             }
         }
+        .symairaControlTier(.page)
         .frame(width: 720, height: 760)
         .onDisappear {
             task?.cancel()
@@ -135,13 +140,12 @@ struct VoiceDesigner: View {
 
     private var character: some View {
         Section(L("Character")) {
-            Picker(L("Gender"), selection: $input.design.gender) {
-                Text(L("Open")).tag(String?.none)
-                Text(L("Female")).tag(String?.some("female"))
-                Text(L("Male")).tag(String?.some("male"))
+            LabeledContent(L("Gender")) {
+                SymairaSegmentedControl(
+                    L("Gender"), selection: $input.design.gender,
+                    options: [(String?.none, L("Open")), ("female", L("Female")), ("male", L("Male"))])
+                    .symairaFormRowControl()
             }
-            .pickerStyle(.segmented)
-            .tint(SymairaTokens.selected)
             Picker(L("Age"), selection: $input.design.age) {
                 Text(L("Open")).tag(String?.none)
                 Text(L("Child")).tag(String?.some("child"))
@@ -186,12 +190,11 @@ struct VoiceDesigner: View {
 
     private var previewSettings: some View {
         Section {
-            Picker(L("Language"), selection: $input.language) {
-                Text(L("German")).tag("de")
-                Text(L("English")).tag("en")
+            LabeledContent(L("Language")) {
+                SymairaSegmentedControl(
+                    L("Language"), selection: $input.language, options: [("de", L("German")), ("en", L("English"))])
+                    .symairaFormRowControl()
             }
-            .pickerStyle(.segmented)
-            .tint(SymairaTokens.selected)
             LabeledContent {
                 HStack(spacing: SymairaSpacing.small) {
                     Stepper(L("Variant"), value: $input.design.variant, in: 1...9999)

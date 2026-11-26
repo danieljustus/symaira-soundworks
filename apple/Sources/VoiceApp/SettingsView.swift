@@ -13,7 +13,7 @@ struct SettingsView: View {
         Form {
             Section(L("Appearance")) {
                 LabeledContent(L("Appearance")) {
-                    SymairaAppearancePicker(selection: $appearance).fixedSize()
+                    SymairaAppearancePicker(selection: $appearance).fixedSize().symairaFormRowControl()
                 }
             }
             Section {
@@ -54,6 +54,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .symairaControlTier(.workbench)
     }
 
     private func label(_ state: String) -> String {

@@ -277,12 +277,10 @@ private struct PauseInspector: View {
                 .foregroundStyle(SymairaTokens.ink3)
 
             SectionLabel(L("Length"))
-            Picker(L("Length"), selection: Binding(get: { pause.ms }, set: { model.setPause(afterSegment: segment.index, ms: $0) })) {
-                ForEach([200, 500, 1000, 2000], id: \.self) { Text(PauseLength.text(ms: $0)).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .tint(SymairaTokens.selected)
+            SymairaSegmentedControl(
+                L("Length"),
+                selection: Binding(get: { pause.ms }, set: { model.setPause(afterSegment: segment.index, ms: $0) }),
+                options: [200, 500, 1000, 2000].map { ($0, PauseLength.text(ms: $0)) })
             HStack(spacing: SymairaSpacing.small) {
                 TextField("600", text: $custom)
                     .textFieldStyle(.symaira)

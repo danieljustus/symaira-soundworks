@@ -345,18 +345,18 @@ struct ExportSheet: View {
                     .toggleStyle(.switch)
                     .tint(SymairaTokens.selected)
                     .accessibilityLabel(L("Audible (ACX)"))
-                    Picker(selection: $model.exportOptions.format) {
-                        Text("M4B").tag(ExportOptions.Format.m4b)
-                        Text("M4A").tag(ExportOptions.Format.m4a)
-                        Text("MP3").tag(ExportOptions.Format.mp3)
-                        Text("WAV").tag(ExportOptions.Format.wav)
+                    LabeledContent {
+                        SymairaSegmentedControl(
+                            L("Format"), selection: $model.exportOptions.format,
+                            options: [
+                                (ExportOptions.Format.m4b, "M4B"), (.m4a, "M4A"), (.mp3, "MP3"), (.wav, "WAV"),
+                            ])
+                            .disabled(options.acx)
+                            .symairaFormRowControl()
                     } label: {
                         Text(L("Format"))
                         Text(formatDescription(options.format))
                     }
-                    .pickerStyle(.segmented)
-                    .tint(SymairaTokens.selected)
-                    .disabled(options.acx)
                     Picker(selection: $model.exportOptions.bitrate) {
                         ForEach([64, 96, 128, 192], id: \.self) { Text(L("%d kbit/s", $0)).tag($0) }
                     } label: {
@@ -390,17 +390,15 @@ struct ExportSheet: View {
                 }
                 Section(L("Chapters")) {
                     if let chapters = model.info?.project.chapters, chapters.count > 1 {
-                        Picker(
-                            L("Chapters"),
-                            selection: Binding(
-                                get: { model.exportOptions.chapter ?? -1 },
-                                set: { model.exportOptions.chapter = $0 < 0 ? nil : $0 })
-                        ) {
-                            Text(L("All")).tag(-1)
-                            Text(L("This Chapter")).tag(model.chapterIndex)
+                        LabeledContent(L("Chapters")) {
+                            SymairaSegmentedControl(
+                                L("Chapters"),
+                                selection: Binding(
+                                    get: { model.exportOptions.chapter ?? -1 },
+                                    set: { model.exportOptions.chapter = $0 < 0 ? nil : $0 }),
+                                options: [(-1, L("All")), (model.chapterIndex, L("This Chapter"))])
+                                .symairaFormRowControl()
                         }
-                        .pickerStyle(.segmented)
-                        .tint(SymairaTokens.selected)
                     }
                     Toggle(isOn: $model.exportOptions.split) {
                         Text(L("One File per Chapter"))
@@ -416,10 +414,13 @@ struct ExportSheet: View {
                 }
             }
             .formStyle(.grouped)
+            // Form rows are tools (workbench tier); the sheet footer is the page tier (CTRL-1).
+            .symairaControlTier(.workbench)
             .navigationTitle(L("Export"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L("Cancel")) { model.showsExport = false }
+                        .symairaButtonStyle(.secondary)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L("Choose Destination…")) {
@@ -429,9 +430,11 @@ struct ExportSheet: View {
                             model.export()
                         }
                     }
+                    .symairaButtonStyle(.primary)
                 }
             }
         }
+        .symairaControlTier(.page)
         .frame(width: 580, height: 760)
         .onAppear { narrator = model.info?.project.narrator ?? "" }
     }

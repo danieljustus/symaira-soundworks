@@ -305,17 +305,18 @@ struct NewScriptSheet: View {
                         Text(L("The voice for everything without a speaker."))
                     }
                     .pickerStyle(.menu)
-                    Picker(selection: $start) {
-                        Text(L("Empty")).tag(Start.empty)
-                        Text(L("Audiobook")).tag(Start.audiobook)
-                        Text(L("Podcast")).tag(Start.podcast)
-                        Text(L("Pasted Text")).tag(Start.pasted)
+                    LabeledContent {
+                        SymairaSegmentedControl(
+                            L("Start With"), selection: $start,
+                            options: [
+                                (Start.empty, L("Empty")), (Start.audiobook, L("Audiobook")),
+                                (Start.podcast, L("Podcast")), (Start.pasted, L("Pasted Text")),
+                            ])
+                            .symairaFormRowControl()
                     } label: {
                         Text(L("Start With"))
                         Text(startDescription)
                     }
-                    .pickerStyle(.segmented)
-                    .tint(SymairaTokens.selected)
                 }
                 if start == .pasted {
                     Section {
@@ -336,6 +337,8 @@ struct NewScriptSheet: View {
                 }
             }
             .formStyle(.grouped)
+            // Form rows are tools (workbench tier); the sheet footer is the page tier (CTRL-1).
+            .symairaControlTier(.workbench)
             .safeAreaInset(edge: .top) {
                 if let problem {
                     SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
@@ -346,13 +349,16 @@ struct NewScriptSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L("Cancel")) { model.showsNewScript = false }
+                        .symairaButtonStyle(.secondary)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(working ? L("Creating Script…") : L("Choose Location…"), action: create)
+                        .symairaButtonStyle(.primary)
                         .disabled(working || (start == .pasted && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 }
             }
         }
+        .symairaControlTier(.page)
         .frame(width: 760, height: 560)
         .task { await model.loadVoices() }
     }

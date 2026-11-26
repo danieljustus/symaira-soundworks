@@ -99,14 +99,10 @@ struct SoundInspector: View {
 
             SymairaFormDivider()
             SectionLabel(L("Level"))
-            Picker(L("Level"), selection: Binding(get: { sound.gainDb }, set: { model.changeSound(sound.index, SoundChange(gainDb: $0)) })) {
-                ForEach([-12.0, -6, 0, 6], id: \.self) { level in
-                    Text(level == 0 ? L("Usual") : SoundChange.level(level)).tag(level)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .tint(SymairaTokens.selected)
+            SymairaSegmentedControl(
+                L("Level"),
+                selection: Binding(get: { sound.gainDb }, set: { model.changeSound(sound.index, SoundChange(gainDb: $0)) }),
+                options: [-12.0, -6, 0, 6].map { ($0, $0 == 0 ? L("Usual") : SoundChange.level($0)) })
             Text(sound.layer.isBed
                 ? L("Against the usual level under speech. Music and ambience are turned down while someone speaks.")
                 : L("Against the usual level of an effect next to the speech."))
@@ -116,13 +112,10 @@ struct SoundInspector: View {
             if !sound.layer.isBed {
                 SymairaFormDivider()
                 SectionLabel(L("Place"))
-                Picker(L("Place"), selection: Binding(get: { sound.under }, set: { model.changeSound(sound.index, SoundChange(under: $0)) })) {
-                    Text(L("Speech Waits")).tag(false)
-                    Text(L("Under Speech")).tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .tint(SymairaTokens.selected)
+                SymairaSegmentedControl(
+                    L("Place"),
+                    selection: Binding(get: { sound.under }, set: { model.changeSound(sound.index, SoundChange(under: $0)) }),
+                    options: [(false, L("Speech Waits")), (true, L("Under Speech"))])
             }
 
             SymairaFormDivider()
@@ -194,11 +187,11 @@ struct SoundLab: View {
             Form {
                 Section {
                     if request.mark == nil {
-                        Picker(L("Kind"), selection: $layer) {
-                            ForEach(SoundLayer.allCases, id: \.self) { Text(SoundText.layer($0)).tag($0) }
+                        LabeledContent(L("Kind")) {
+                            SymairaSegmentedControl(
+                                L("Kind"), selection: $layer, options: SoundLayer.allCases.map { ($0, SoundText.layer($0)) })
+                                .symairaFormRowControl()
                         }
-                        .pickerStyle(.segmented)
-                        .tint(SymairaTokens.selected)
                     }
                     TextField(text: $description, prompt: Text(L("In English, e.g. rain on a window, distant thunder.")), axis: .vertical) {
                         Text(L("Description"))
@@ -209,11 +202,10 @@ struct SoundLab: View {
                         ForEach(lengths, id: \.self) { Text(SoundText.seconds($0)).tag($0) }
                     }
                     .pickerStyle(.menu)
-                    Picker(L("Versions"), selection: $count) {
-                        ForEach(1...4, id: \.self) { Text("\($0)").tag($0) }
+                    LabeledContent(L("Versions")) {
+                        SymairaSegmentedControl(L("Versions"), selection: $count, options: (1...4).map { ($0, "\($0)") })
+                            .symairaFormRowControl()
                     }
-                    .pickerStyle(.segmented)
-                    .tint(SymairaTokens.selected)
                 } header: {
                     Text(L("Sound"))
                 } footer: {
@@ -239,6 +231,8 @@ struct SoundLab: View {
                 }
             }
             .formStyle(.grouped)
+            // Form rows are tools (workbench tier); the sheet footer is the page tier (CTRL-1).
+            .symairaControlTier(.workbench)
             .safeAreaInset(edge: .top) {
                 if let problem {
                     SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
@@ -249,13 +243,16 @@ struct SoundLab: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L("Cancel"), action: close)
+                        .symairaButtonStyle(.secondary)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(primaryTitle) { if takes.isEmpty { make() } else { keep() } }
+                        .symairaButtonStyle(.primary)
                         .disabled(primaryDisabled)
                 }
             }
         }
+        .symairaControlTier(.page)
         .frame(width: 580, height: 620)
         .onChange(of: description) { _, _ in takes = [] }
         .onChange(of: seconds) { _, _ in takes = [] }

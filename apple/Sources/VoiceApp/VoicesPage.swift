@@ -271,12 +271,11 @@ struct CloneVoiceSheet: View {
                         Text(L("Recording"))
                         Text(recording?.lastPathComponent ?? L("WAV, M4A, MP3 or AIFF."))
                     }
-                    Picker(L("Language"), selection: $language) {
-                        Text(L("German")).tag("de")
-                        Text(L("English")).tag("en")
+                    LabeledContent(L("Language")) {
+                        SymairaSegmentedControl(
+                            L("Language"), selection: $language, options: [("de", L("German")), ("en", L("English"))])
+                            .symairaFormRowControl()
                     }
-                    .pickerStyle(.segmented)
-                    .tint(SymairaTokens.selected)
                 } header: {
                     Text(L("Recording"))
                 } footer: {
@@ -331,6 +330,8 @@ struct CloneVoiceSheet: View {
                 }
             }
             .formStyle(.grouped)
+            // Form rows are tools (workbench tier); the sheet footer is the page tier (CTRL-1).
+            .symairaControlTier(.workbench)
             .safeAreaInset(edge: .top) {
                 if let problem {
                     SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
@@ -341,13 +342,16 @@ struct CloneVoiceSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L("Cancel"), action: close)
+                        .symairaButtonStyle(.secondary)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(work == .saving ? L("Saving Voice…") : L("Save Voice"), action: save)
+                        .symairaButtonStyle(.primary)
                         .disabled(!canSave)
                 }
             }
         }
+        .symairaControlTier(.page)
         .frame(width: 640, height: 720)
         .onChange(of: language) { _, _ in if recording != nil { transcribe() } }
         .onDisappear { player?.stop() }
@@ -484,6 +488,8 @@ struct ImportVoiceSheet: View {
                 }
             }
             .formStyle(.grouped)
+            // Form rows are tools (workbench tier); the sheet footer is the page tier (CTRL-1).
+            .symairaControlTier(.workbench)
             .safeAreaInset(edge: .top) {
                 if let problem {
                     SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
@@ -494,13 +500,16 @@ struct ImportVoiceSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L("Cancel")) { model.voiceSheet = nil }
+                        .symairaButtonStyle(.secondary)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(working ? L("Importing…") : L("Import Voice"), action: add)
+                        .symairaButtonStyle(.primary)
                         .disabled(working || !VoiceText.isValidName(name) || (taken && !replace))
                 }
             }
         }
+        .symairaControlTier(.page)
         .frame(width: 560, height: 420)
     }
 

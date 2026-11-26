@@ -25,14 +25,11 @@ struct StudioPage: View {
         @Bindable var model = model
         SymairaPage(title: title, subtitle: subtitle, scrolls: false, maxWidth: .infinity) {
             if model.script != nil, model.client != nil {
-                Picker(L("View"), selection: Binding(get: { model.studioMode }, set: { mode in Task { await model.setMode(mode) } })) {
-                    Text(L("Audio")).tag(StudioMode.audio)
-                    Text(L("Text")).tag(StudioMode.text)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .tint(SymairaTokens.selected)
-                .frame(width: 180)
+                SymairaSegmentedControl(
+                    L("View"),
+                    selection: Binding(get: { model.studioMode }, set: { mode in Task { await model.setMode(mode) } }),
+                    options: [(StudioMode.audio, L("Audio")), (StudioMode.text, L("Text"))]
+                )
                 .help(L("Listen and fine-tune, or write the script as text."))
             }
             if model.info != nil, model.studioMode == .audio { ActionBar() }
@@ -115,20 +112,23 @@ struct StudioPage: View {
     }
 }
 
-/// Transport on the left, export and render on the right. Its height is fixed by the page.
+/// Transport and level on the left, export and render on the right. Its height is fixed by the page.
 private struct ActionBar: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let player = model.player
-        IconButton(player.isPlaying ? L("Pause Playback") : L("Play"), icon: player.isPlaying ? .pause : .play) {
-            model.playPause()
+        SymairaGlassEffectContainer(spacing: 0) {
+            HStack(spacing: SymairaSpacing.small) {
+                IconButton(player.isPlaying ? L("Pause Playback") : L("Play"), icon: player.isPlaying ? .pause : .play) {
+                    model.playPause()
+                }
+                .help(player.isPlaying ? L("Pause Playback (Space)") : L("Play (Space)"))
+                IconButton(L("Stop"), icon: .stop) { model.stop() }
+                    .help(L("Stop and go back to where playback started"))
+            }
         }
-        .help(player.isPlaying ? L("Pause Playback (Space)") : L("Play (Space)"))
         .disabled(player.duration == 0)
-        IconButton(L("Stop"), icon: .stop) { model.stop() }
-            .help(L("Stop and go back to where playback started"))
-            .disabled(player.duration == 0)
         HStack(alignment: .firstTextBaseline, spacing: SymairaSpacing.xSmall) {
             Text(Clock.text(seconds: player.position, tenths: true))
                 .font(SymairaTypography.readout)
@@ -139,21 +139,16 @@ private struct ActionBar: View {
         }
         .frame(minWidth: 132, alignment: .leading)
         .accessibilityElement(children: .combine)
+        // Only the meter gives way in a narrow window. A ViewThatFits around the extra-large native
+        // controls as well made AppKit's layout oscillate until it gave up (crash in _layoutViewTree).
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: SymairaSpacing.medium) {
-                loop
-                speed
-                LevelMeter(player: player)
-            }
-            HStack(spacing: SymairaSpacing.medium) {
-                loop
-                speed
-            }
-            loop
+            LevelMeter(player: player)
+            Color.clear.frame(width: 0, height: 0)
         }
         Spacer(minLength: SymairaSpacing.medium)
         Button(L("Export…")) { model.showsExport = true }
             .symairaButtonStyle(.secondary)
+            .fixedSize()
             .disabled(model.isRendering || model.isApplying)
         if model.isRendering {
             Button(L("Stop Rendering")) { model.stopRendering() }
@@ -166,6 +161,16 @@ private struct ActionBar: View {
                 .disabled(model.isApplying)
         }
     }
+}
+
+/// How the chapter is listened to: loop and speed. Neither changes the exported audio.
+private struct ListeningControls: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        loop
+        speed
+    }
 
     private var loop: some View {
         Toggle(L("Loop"), isOn: Binding(get: { model.loops }, set: { _ in model.toggleLoop() }))
@@ -173,6 +178,7 @@ private struct ActionBar: View {
             .tint(SymairaTokens.selected)
             .fixedSize()
             .help(L("Repeat the selected range while it plays (Shift-Space)"))
+            .accessibilityLabel(L("Loop"))
     }
 
     private var speed: some View {
@@ -234,28 +240,31 @@ private struct Workbench: View {
                     // A filter with “All” as the unfiltered default is a menu (GUIDELINES FORM-5).
                     .pickerStyle(.menu)
                     .fixedSize()
-                    IconButton(L("Previous Match"), icon: .back) { model.step(forward: false) }
-                        .help(L("Previous Match (Left Arrow)"))
-                    IconButton(L("Next Match"), icon: .forward) { model.step(forward: true) }
-                        .help(L("Next Match (Right Arrow)"))
+                    SymairaGlassEffectContainer(spacing: 0) {
+                        HStack(spacing: SymairaSpacing.small) {
+                            IconButton(L("Previous Match"), icon: .back) { model.step(forward: false) }
+                                .help(L("Previous Match (Left Arrow)"))
+                            IconButton(L("Next Match"), icon: .forward) { model.step(forward: true) }
+                                .help(L("Next Match (Right Arrow)"))
+                        }
+                    }
                     Button(L("Sound…")) { model.openSoundLab() }
                         .symairaButtonStyle(.secondary)
+                        .fixedSize()
                         .disabled(model.isRendering || model.isApplying)
                         .help(L("Try music or a sound effect from a description and put it into the script."))
                     Spacer(minLength: SymairaSpacing.medium)
-                    Button(L("Whole Chapter")) { model.zoomToFit() }
-                        .symairaButtonStyle(.secondary)
-                        .help(L("Show the whole chapter (⌘0)"))
-                    Button(L("Selection")) { model.zoomToSelection() }
-                        .symairaButtonStyle(.secondary)
-                        .disabled(!model.canZoomToSelection)
-                        .help(
-                            model.canZoomToSelection
-                                ? L("Show the selection (⌘E)") : L("Select a range or a sentence to zoom to it."))
-                    IconButton(L("Zoom Out"), icon: .zoomOut) { model.zoomOut() }
-                        .help(L("Zoom Out (⌘-)"))
-                    IconButton(L("Zoom In"), icon: .zoomIn) { model.zoomIn() }
-                        .help(L("Zoom In (⌘+)"))
+                    ListeningControls()
+                    // Whole chapter and zoom to the selection live in the View menu (⌘0, ⌘E) and the
+                    // track's context menu.
+                    SymairaGlassEffectContainer(spacing: 0) {
+                        HStack(spacing: SymairaSpacing.small) {
+                            IconButton(L("Zoom Out"), icon: .zoomOut) { model.zoomOut() }
+                                .help(L("Zoom Out (⌘-)"))
+                            IconButton(L("Zoom In"), icon: .zoomIn) { model.zoomIn() }
+                                .help(L("Zoom In (⌘+)"))
+                        }
+                    }
                 }
                 VStack(alignment: .leading, spacing: SymairaSpacing.small) {
                     HStack(spacing: 0) {

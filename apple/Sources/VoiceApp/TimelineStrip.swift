@@ -107,6 +107,11 @@ struct TimelineStrip: View {
             Playhead(player: model.player, zoom: zoom, offset: offset)
         }
         .frame(height: Lane.height)
+        .contextMenu {
+            Button(L("Zoom to Selection")) { model.zoomToSelection() }
+                .disabled(!model.canZoomToSelection)
+            Button(L("Show Whole Chapter")) { model.zoomToFit() }
+        }
         .focusable()
         .onChange(of: model.selection) { _, selection in reveal(selection) }
         .onChange(of: model.player.position) { _, seconds in follow(seconds) }
