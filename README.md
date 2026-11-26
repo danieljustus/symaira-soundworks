@@ -17,7 +17,7 @@ track: every pause and every stressed word can be found, heard and changed.
 - **German first, English second.**
 - **macOS on Apple silicon** for now.
 
-**Status:** early development. Versions are git tags (`v0.1.0`, …) built locally with
+**Status:** early development. Versions are git tags (`v0.2.0`, …) built locally with
 `make install`; there is no signed build or Homebrew package yet.
 
 ## Install
