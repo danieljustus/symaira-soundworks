@@ -12,10 +12,11 @@ publish = false
 
 [workspace.dependencies]
 symsound-core = { path = "crates/symsound-core", version = "=0.2.0" }
-# Shared Symaira foundations (CoreKit v0.25.0), pinned by revision like every Rust consumer.
-symaira-core-version = { git = "https://github.com/danieljustus/symaira-corekit", rev = "b07e6060ca38511957f27928bfa97a611b08a497", version = "=0.0.0" }
-symaira-core-secretref = { git = "https://github.com/danieljustus/symaira-corekit", rev = "b07e6060ca38511957f27928bfa97a611b08a497", version = "=0.0.0" }
-symaira-core-llm = { git = "https://github.com/danieljustus/symaira-corekit", rev = "b07e6060ca38511957f27928bfa97a611b08a497", version = "=0.0.0" }
+# Shared Symaira foundations (CoreKit), pinned by release tag so Dependabot can move them
+# (CoreKit ADR 0002, amendment 2026-11-16).
+symaira-core-version = { git = "https://github.com/danieljustus/symaira-corekit", tag = "v0.27.0", version = "=0.0.0" }
+symaira-core-secretref = { git = "https://github.com/danieljustus/symaira-corekit", tag = "v0.27.0", version = "=0.0.0" }
+symaira-core-llm = { git = "https://github.com/danieljustus/symaira-corekit", tag = "v0.27.0", version = "=0.0.0" }
 clap = { version = "=4.6.6", features = ["derive", "env"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.151"

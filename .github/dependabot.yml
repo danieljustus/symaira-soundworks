@@ -1,0 +1,44 @@
+version: 2
+updates:
+  # CoreKit crates share one Git tag; one pull request moves them together.
+  # Dependabot only bumps CoreKit pins written as `tag = "vX.Y.Z"`. It rewrites
+  # only Cargo.lock for a [workspace.dependencies] pin; the private-repo job on
+  # the MacBook (~/.hermes/scripts/corekit-private-land.py) syncs Cargo.toml,
+  # builds, tests and merges (no required checks on GitHub Free).
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    cooldown:
+      exclude:
+        - "symaira-core-*"
+    groups:
+      symaira-corekit:
+        patterns:
+          - "symaira-core-*"
+      rust-dependencies:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "symaira-core-*"
+
+  - package-ecosystem: "swift"
+    directory: "/apple"
+    schedule:
+      interval: "daily"
+    cooldown:
+      exclude:
+        - "*symaira-corekit*"
+    groups:
+      symaira-corekit:
+        patterns:
+          - "*symaira-corekit*"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
