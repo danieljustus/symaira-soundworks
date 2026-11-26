@@ -25,11 +25,13 @@ struct StudioPage: View {
         @Bindable var model = model
         SymairaPage(title: title, subtitle: subtitle, scrolls: false, maxWidth: .infinity) {
             if model.script != nil, model.client != nil {
-                SymairaSegmentedControl(
-                    L("View"),
-                    selection: Binding(get: { model.studioMode }, set: { mode in Task { await model.setMode(mode) } }),
-                    options: [(value: StudioMode.audio, label: L("Audio")), (value: StudioMode.text, label: L("Text"))]
-                )
+                Picker(L("View"), selection: Binding(get: { model.studioMode }, set: { mode in Task { await model.setMode(mode) } })) {
+                    Text(L("Audio")).tag(StudioMode.audio)
+                    Text(L("Text")).tag(StudioMode.text)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .tint(SymairaTokens.selected)
                 .frame(width: 180)
                 .help(L("Listen and fine-tune, or write the script as text."))
             }
@@ -119,12 +121,12 @@ private struct ActionBar: View {
 
     var body: some View {
         let player = model.player
-        SymairaIconButton(player.isPlaying ? L("Pause Playback") : L("Play"), icon: player.isPlaying ? .pause : .play) {
+        IconButton(player.isPlaying ? L("Pause Playback") : L("Play"), icon: player.isPlaying ? .pause : .play) {
             model.playPause()
         }
         .help(player.isPlaying ? L("Pause Playback (Space)") : L("Play (Space)"))
         .disabled(player.duration == 0)
-        SymairaIconButton(L("Stop"), icon: .stop) { model.stop() }
+        IconButton(L("Stop"), icon: .stop) { model.stop() }
             .help(L("Stop and go back to where playback started"))
             .disabled(player.duration == 0)
         HStack(alignment: .firstTextBaseline, spacing: SymairaSpacing.xSmall) {
@@ -167,19 +169,20 @@ private struct ActionBar: View {
 
     private var loop: some View {
         Toggle(L("Loop"), isOn: Binding(get: { model.loops }, set: { _ in model.toggleLoop() }))
-            .toggleStyle(.symairaSwitch)
+            .toggleStyle(.switch)
+            .tint(SymairaTokens.selected)
             .fixedSize()
             .help(L("Repeat the selected range while it plays (Shift-Space)"))
     }
 
     private var speed: some View {
-        SymairaFilterMenu(
-            L("Speed"),
-            selection: Binding(get: { model.player.rate }, set: { model.player.setRate($0) }),
-            options: [0.75, 1, 1.25, 1.5, 2].map {
-                (value: $0, label: $0.formatted(.number.precision(.fractionLength(0...2))) + "×")
+        Picker(L("Speed"), selection: Binding(get: { model.player.rate }, set: { model.player.setRate($0) })) {
+            ForEach([0.75, 1, 1.25, 1.5, 2] as [Double], id: \.self) { rate in
+                Text(rate.formatted(.number.precision(.fractionLength(0...2))) + "×").tag(rate)
             }
-        )
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
         .fixedSize()
         .help(L("Playback speed for listening. The exported audio is not changed."))
     }
@@ -198,7 +201,6 @@ private struct Workbench: View {
             if let progress = model.progress {
                 HStack(spacing: SymairaSpacing.medium) {
                     ProgressView(value: Double(progress.done), total: Double(max(progress.of, 1)))
-                        .progressViewStyle(SymairaProgressStyle())
                     Text(
                         progress.of == 0
                             ? L("Starting the voice model…")
@@ -214,26 +216,27 @@ private struct Workbench: View {
             if let chapter = model.chapter {
                 HStack(spacing: SymairaSpacing.small) {
                     if let chapters = model.info?.project.chapters, chapters.count > 1 {
-                        SymairaFilterMenu(
-                            L("Chapter"),
-                            selection: Binding(get: { model.chapterIndex }, set: { model.selectChapter($0) }),
-                            options: chapters.map { (value: $0.index, label: "\($0.index + 1). \($0.title)") }
-                        )
+                        Picker(L("Chapter"), selection: Binding(get: { model.chapterIndex }, set: { model.selectChapter($0) })) {
+                            ForEach(chapters, id: \.index) { chapter in
+                                Text("\(chapter.index + 1). \(chapter.title)").tag(chapter.index)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
                         .fixedSize()
                     }
-                    SymairaSegmentedControl(
-                        L("Find"), selection: $model.finder,
-                        options: [
-                            (value: Finder.everything, label: L("All")),
-                            (value: Finder.pauses, label: L("Set Pauses")),
-                            (value: Finder.emphasis, label: L("Emphasis")),
-                            (value: Finder.review, label: L("Review")),
-                        ]
-                    )
-                    .frame(maxWidth: 420)
-                    SymairaIconButton(L("Previous Match"), icon: .back) { model.step(forward: false) }
+                    Picker(L("Find"), selection: $model.finder) {
+                        Text(L("All")).tag(Finder.everything)
+                        Text(L("Set Pauses")).tag(Finder.pauses)
+                        Text(L("Emphasis")).tag(Finder.emphasis)
+                        Text(L("Review")).tag(Finder.review)
+                    }
+                    // A filter with “All” as the unfiltered default is a menu (GUIDELINES FORM-5).
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                    IconButton(L("Previous Match"), icon: .back) { model.step(forward: false) }
                         .help(L("Previous Match (Left Arrow)"))
-                    SymairaIconButton(L("Next Match"), icon: .forward) { model.step(forward: true) }
+                    IconButton(L("Next Match"), icon: .forward) { model.step(forward: true) }
                         .help(L("Next Match (Right Arrow)"))
                     Button(L("Sound…")) { model.openSoundLab() }
                         .symairaButtonStyle(.secondary)
@@ -249,9 +252,9 @@ private struct Workbench: View {
                         .help(
                             model.canZoomToSelection
                                 ? L("Show the selection (⌘E)") : L("Select a range or a sentence to zoom to it."))
-                    SymairaIconButton(L("Zoom Out"), icon: .zoomOut) { model.zoomOut() }
+                    IconButton(L("Zoom Out"), icon: .zoomOut) { model.zoomOut() }
                         .help(L("Zoom Out (⌘-)"))
-                    SymairaIconButton(L("Zoom In"), icon: .zoomIn) { model.zoomIn() }
+                    IconButton(L("Zoom In"), icon: .zoomIn) { model.zoomIn() }
                         .help(L("Zoom In (⌘+)"))
                 }
                 VStack(alignment: .leading, spacing: SymairaSpacing.small) {
@@ -273,7 +276,8 @@ private struct Workbench: View {
                         .frame(width: 320)
                 }
             } else {
-                SymairaLoadingState(L("Reading chapter…"))
+                ProgressView(L("Reading chapter…"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .background(TransportKeys { code, modifiers in key(code, modifiers) })

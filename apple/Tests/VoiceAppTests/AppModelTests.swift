@@ -363,5 +363,5 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         model.notice
             == Notice(
                 message: L("Speakers marked: %@. %d paragraphs with speech stay with the narrator.", "anna, holmes", 1),
-                tone: .informative))
+                tone: .neutral))
 }

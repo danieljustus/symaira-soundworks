@@ -643,7 +643,7 @@ public final class AppModel {
                 try await client.retake(script: script, segment: segment)
                 await refresh(wholeScript: false)
                 notice = Notice(
-                    message: L("Sentence %d is recorded again with the next render.", segment), tone: .informative)
+                    message: L("Sentence %d is recorded again with the next render.", segment), tone: .neutral)
             } catch {
                 notice = Notice(message: describe(error), tone: .critical)
             }
@@ -800,7 +800,7 @@ public final class AppModel {
                 notice =
                     notes.isEmpty
                     ? Notice(message: done, tone: .positive)
-                    : Notice(message: ([done] + notes).joined(separator: " "), tone: .informative)
+                    : Notice(message: ([done] + notes).joined(separator: " "), tone: .neutral)
             } catch {
                 notice = Notice(message: describe(error), tone: .critical)
             }
@@ -834,14 +834,14 @@ public final class AppModel {
     static func castNotice(_ found: CastOutcome) -> Notice {
         let rest = found.unattributed.count
         if found.names.isEmpty {
-            return Notice(message: L("No speakers were found in the dialogue."), tone: .informative)
+            return Notice(message: L("No speakers were found in the dialogue."), tone: .neutral)
         }
         let names = found.names.joined(separator: ", ")
         return Notice(
             message: rest == 0
                 ? L("Speakers marked: %@.", names)
                 : L("Speakers marked: %@. %d paragraphs with speech stay with the narrator.", names, rest),
-            tone: .informative)
+            tone: .neutral)
     }
 
     /// A new empty folder for a draft voice in the temporary directory.

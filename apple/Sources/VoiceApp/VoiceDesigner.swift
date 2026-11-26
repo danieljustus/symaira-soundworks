@@ -84,27 +84,45 @@ struct VoiceDesigner: View {
     }
 
     var body: some View {
-        SymairaSheetScaffold(
-            title: editing.map { L("Generate %@ Again", $0.name) } ?? L("Generate Voice"), dismiss: close,
-            primaryTitle: primaryTitle, primaryDisabled: primaryDisabled,
-            primary: { if showsChosen { save() } else { make() } }
-        ) {
-            if let problem {
-                SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
+        NavigationStack {
+            Form {
+                character
+                sound
+                description
+                previewSettings
+                if making {
+                    Section {
+                        ProgressRow(text: L("Making a preview, about 20 seconds…"), stop: { task?.cancel() })
+                    }
+                }
+                if !previews.isEmpty { previewList }
+                Section {
+                    VoiceIdentityRows(name: $name, about: $about, taken: taken, replaces: replaces)
+                } header: {
+                    Text(L("Voice"))
+                } footer: {
+                    Text(L("Saved is the chosen preview, exactly as you heard it."))
+                }
             }
-            character
-            sound
-            description
-            previewSettings
-            if making {
-                ProgressRow(text: L("Making a preview, about 20 seconds…"), stop: { task?.cancel() })
+            .formStyle(.grouped)
+            .safeAreaInset(edge: .top) {
+                if let problem {
+                    SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
+                        .padding([.horizontal, .top], SymairaSpacing.large)
+                }
             }
-            if !previews.isEmpty { previewList }
-            SymairaFormSection(L("Voice"), footer: L("Saved is the chosen preview, exactly as you heard it.")) {
-                VoiceIdentityRows(name: $name, about: $about, taken: taken, replaces: replaces)
+            .navigationTitle(editing.map { L("Generate %@ Again", $0.name) } ?? L("Generate Voice"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L("Cancel"), action: close)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(primaryTitle) { if showsChosen { save() } else { make() } }
+                        .disabled(primaryDisabled)
+                }
             }
         }
-        .frame(width: 720, height: 820)
+        .frame(width: 720, height: 760)
         .onDisappear {
             task?.cancel()
             player?.stop()
@@ -116,60 +134,65 @@ struct VoiceDesigner: View {
     // MARK: Sections
 
     private var character: some View {
-        SymairaFormSection(L("Character")) {
-            SymairaFormRow(L("Gender")) {
-                SymairaSegmentedControl(
-                    L("Gender"), selection: $input.design.gender,
-                    options: [(value: nil, label: L("Open")), (value: "female", label: L("Female")), (value: "male", label: L("Male"))])
-                .frame(width: 280)
+        Section(L("Character")) {
+            Picker(L("Gender"), selection: $input.design.gender) {
+                Text(L("Open")).tag(String?.none)
+                Text(L("Female")).tag(String?.some("female"))
+                Text(L("Male")).tag(String?.some("male"))
             }
-            SymairaFormDivider()
-            SymairaFormRow(L("Age")) {
-                SymairaFilterMenu(
-                    L("Age"), selection: $input.design.age,
-                    options: [
-                        (value: nil, label: L("Open")), (value: "child", label: L("Child")),
-                        (value: "young", label: L("Young")), (value: "adult", label: L("Adult")),
-                        (value: "middle", label: L("Middle-Aged")), (value: "old", label: L("Elderly")),
-                    ])
-                .fixedSize()
+            .pickerStyle(.segmented)
+            .tint(SymairaTokens.selected)
+            Picker(L("Age"), selection: $input.design.age) {
+                Text(L("Open")).tag(String?.none)
+                Text(L("Child")).tag(String?.some("child"))
+                Text(L("Young")).tag(String?.some("young"))
+                Text(L("Adult")).tag(String?.some("adult"))
+                Text(L("Middle-Aged")).tag(String?.some("middle"))
+                Text(L("Elderly")).tag(String?.some("old"))
             }
+            .pickerStyle(.menu)
         }
     }
 
     private var sound: some View {
-        SymairaFormSection(L("Sound"), footer: L("In the middle a trait is left to the model. The traits become words the model reads; it decides what it makes of them.")) {
+        Section {
             TraitSlider(title: L("Pitch"), low: L("Deeper"), high: L("Higher"), value: $input.design.pitch)
-            SymairaFormDivider()
             TraitSlider(title: L("Warmth"), low: L("Cooler"), high: L("Warmer"), value: $input.design.warmth)
-            SymairaFormDivider()
             TraitSlider(title: L("Roughness"), low: L("Clearer"), high: L("Rougher"), value: $input.design.texture)
-            SymairaFormDivider()
             TraitSlider(title: L("Energy"), low: L("Calmer"), high: L("Livelier"), value: $input.design.energy)
-            SymairaFormDivider()
             TraitSlider(title: L("Pace"), low: L("Slower"), high: L("Faster"), value: $input.design.pace)
+        } header: {
+            Text(L("Sound"))
+        } footer: {
+            Text(L("In the middle a trait is left to the model. The traits become words the model reads; it decides what it makes of them."))
         }
     }
 
     private var description: some View {
-        SymairaFormSection(L("Description"), footer: L("Added after the traits. English works best, e.g. reads like a bedtime story, slight Bavarian accent.")) {
-            TextField(L("Anything the controls do not say"), text: $input.design.describe, axis: .vertical)
-                .textFieldStyle(.symaira)
-                .lineLimit(2...4)
-                .accessibilityLabel(L("Description"))
+        Section {
+            TextField(
+                L("Description"), text: $input.design.describe,
+                prompt: Text(L("Anything the controls do not say")), axis: .vertical
+            )
+            .labelsHidden()
+            .lineLimit(2...4)
+            .accessibilityLabel(L("Description"))
+        } header: {
+            Text(L("Description"))
+        } footer: {
+            Text(L("Added after the traits. English works best, e.g. reads like a bedtime story, slight Bavarian accent."))
         }
     }
 
     private var previewSettings: some View {
-        SymairaFormSection(L("Preview"), footer: L("The same settings always give the same voice; another variant gives another voice for the same traits.")) {
-            SymairaFormRow(L("Language")) {
-                SymairaSegmentedControl(
-                    L("Language"), selection: $input.language,
-                    options: [(value: "de", label: L("German")), (value: "en", label: L("English"))])
-                .frame(width: 220)
+        Section {
+            Picker(L("Language"), selection: $input.language) {
+                Text(L("German")).tag("de")
+                Text(L("English")).tag("en")
             }
-            SymairaFormDivider()
-            SymairaFormRow(L("Variant"), description: L("Variant %d", input.design.variant)) {
+            .pickerStyle(.segmented)
+            .tint(SymairaTokens.selected)
+            LabeledContent {
                 HStack(spacing: SymairaSpacing.small) {
                     Stepper(L("Variant"), value: $input.design.variant, in: 1...9999)
                         .labelsHidden()
@@ -182,47 +205,48 @@ struct VoiceDesigner: View {
                     .disabled(making || saving || !input.design.describesAnything)
                     .help(L("Makes a preview of the next variant."))
                 }
+            } label: {
+                Text(L("Variant"))
+                Text(L("Variant %d", input.design.variant))
             }
-            SymairaFormDivider()
-            SectionLabel(L("Preview Text"))
-            TextField(L("Empty: a calm paragraph of about 12 seconds"), text: $input.sampleText, axis: .vertical)
-                .textFieldStyle(.symaira)
-                .lineLimit(2...4)
-                .accessibilityLabel(L("Preview Text"))
-            Text(L("The preview becomes the reference recording of the voice. 5 to 30 seconds of speech give a stable voice."))
-                .symairaText(.caption)
-                .foregroundStyle(SymairaTokens.ink3)
-            SymairaFormDivider()
+            TextField(text: $input.sampleText, prompt: Text(L("Empty: a calm paragraph of about 12 seconds")), axis: .vertical) {
+                Text(L("Preview Text"))
+                Text(L("The preview becomes the reference recording of the voice. 5 to 30 seconds of speech give a stable voice."))
+            }
+            .lineLimit(2...4)
+            .accessibilityLabel(L("Preview Text"))
             DisclosureGroup(L("Model Settings"), isExpanded: $showsModel) {
-                VStack(alignment: .leading, spacing: SymairaSpacing.small) {
-                    SymairaFormRow(L("Follow the Description"), description: String(format: "%.2f", input.design.strength)) {
-                        LabeledSlider(
-                            low: L("Freer"), high: L("Stricter"), value: $input.design.strength, range: 1...3, step: 0.25,
-                            label: L("Follow the Description"))
-                    }
-                    SymairaFormRow(L("Model Steps"), description: L("%d steps; more is slower.", input.design.steps)) {
-                        LabeledSlider(
-                            low: L("Faster"), high: L("Finer"),
-                            value: Binding(get: { Double(input.design.steps) }, set: { input.design.steps = Int($0.rounded()) }),
-                            range: 4...30, step: 1, label: L("Model Steps"))
-                    }
+                LabeledContent {
+                    LabeledSlider(
+                        low: L("Freer"), high: L("Stricter"), value: $input.design.strength, range: 1...3, step: 0.25,
+                        label: L("Follow the Description"))
+                } label: {
+                    Text(L("Follow the Description"))
+                    Text(String(format: "%.2f", input.design.strength))
                 }
-                .padding(.top, SymairaSpacing.small)
+                LabeledContent {
+                    LabeledSlider(
+                        low: L("Faster"), high: L("Finer"),
+                        value: Binding(get: { Double(input.design.steps) }, set: { input.design.steps = Int($0.rounded()) }),
+                        range: 4...30, step: 1, label: L("Model Steps"))
+                } label: {
+                    Text(L("Model Steps"))
+                    Text(L("%d steps; more is slower.", input.design.steps))
+                }
             }
-            .symairaText(.body)
+        } header: {
+            Text(L("Preview"))
+        } footer: {
+            Text(L("The same settings always give the same voice; another variant gives another voice for the same traits."))
         }
     }
 
     private var previewList: some View {
-        SymairaFormSection(
-            L("Previews"),
-            footer: L("Choose a preview to hear it and to set the controls back to how it was made.")
-        ) {
+        Section {
             ForEach(previews.reversed()) { preview in
                 PreviewRow(
                     preview: preview, chosen: chosen == preview.id, playing: playing == preview.id,
                     play: { toggle(preview) }, choose: { choose(preview) })
-                SymairaFormDivider()
             }
             if let preview = chosenPreview {
                 if let text = preview.draft.description {
@@ -242,6 +266,10 @@ struct VoiceDesigner: View {
                         .foregroundStyle(SymairaTokens.warning)
                 }
             }
+        } header: {
+            Text(L("Previews"))
+        } footer: {
+            Text(L("Choose a preview to hear it and to set the controls back to how it was made."))
         }
     }
 
@@ -315,11 +343,14 @@ private struct TraitSlider: View {
     @Binding var value: Int
 
     var body: some View {
-        SymairaFormRow(title, description: word) {
+        LabeledContent {
             LabeledSlider(
                 low: low, high: high,
                 value: Binding(get: { Double(value) }, set: { value = Int($0.rounded()) }),
                 range: -2...2, step: 1, label: title, spoken: word)
+        } label: {
+            Text(title)
+            Text(word)
         }
     }
 
@@ -370,9 +401,8 @@ private struct PreviewRow: View {
 
     var body: some View {
         HStack(spacing: SymairaSpacing.medium) {
-            SymairaIconButton(
-                playing ? L("Stop") : L("Play Preview %d", preview.id), icon: playing ? .stop : .play, size: 16,
-                action: play)
+            IconButton(playing ? L("Stop") : L("Play Preview %d", preview.id), icon: playing ? .stop : .play, action: play)
+                .help(playing ? L("Stop") : L("Play Preview %d", preview.id))
             Button(action: choose) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {

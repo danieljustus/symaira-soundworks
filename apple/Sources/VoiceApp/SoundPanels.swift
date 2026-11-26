@@ -47,7 +47,7 @@ struct SoundInspector: View {
                 .foregroundStyle(SymairaTokens.ink)
             Spacer()
             if !sound.stop {
-                SymairaIconButton(L("Play Sound"), icon: .play, size: 16) { play() }
+                IconButton(L("Play Sound"), icon: .play) { play() }
                     .help(L("Play Sound"))
                     .disabled(sound.status == .missing)
             }
@@ -99,10 +99,14 @@ struct SoundInspector: View {
 
             SymairaFormDivider()
             SectionLabel(L("Level"))
-            SymairaSegmentedControl(
-                L("Level"),
-                selection: Binding(get: { sound.gainDb }, set: { model.changeSound(sound.index, SoundChange(gainDb: $0)) }),
-                options: [-12.0, -6, 0, 6].map { (value: $0, label: $0 == 0 ? L("Usual") : SoundChange.level($0)) })
+            Picker(L("Level"), selection: Binding(get: { sound.gainDb }, set: { model.changeSound(sound.index, SoundChange(gainDb: $0)) })) {
+                ForEach([-12.0, -6, 0, 6], id: \.self) { level in
+                    Text(level == 0 ? L("Usual") : SoundChange.level(level)).tag(level)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .tint(SymairaTokens.selected)
             Text(sound.layer.isBed
                 ? L("Against the usual level under speech. Music and ambience are turned down while someone speaks.")
                 : L("Against the usual level of an effect next to the speech."))
@@ -112,10 +116,13 @@ struct SoundInspector: View {
             if !sound.layer.isBed {
                 SymairaFormDivider()
                 SectionLabel(L("Place"))
-                SymairaSegmentedControl(
-                    L("Place"),
-                    selection: Binding(get: { sound.under }, set: { model.changeSound(sound.index, SoundChange(under: $0)) }),
-                    options: [(value: false, label: L("Speech Waits")), (value: true, label: L("Under Speech"))])
+                Picker(L("Place"), selection: Binding(get: { sound.under }, set: { model.changeSound(sound.index, SoundChange(under: $0)) })) {
+                    Text(L("Speech Waits")).tag(false)
+                    Text(L("Under Speech")).tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .tint(SymairaTokens.selected)
             }
 
             SymairaFormDivider()
@@ -183,62 +190,69 @@ struct SoundLab: View {
     }
 
     var body: some View {
-        SymairaSheetScaffold(
-            title: request.mark.map { L("Try Versions of %@ %d", SoundText.layer($0.layer), $0.index) } ?? L("New Sound"),
-            dismiss: close, primaryTitle: primaryTitle, primaryDisabled: primaryDisabled,
-            primary: { if takes.isEmpty { make() } else { keep() } }
-        ) {
-            if let problem {
-                SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
-            }
-            SymairaFormSection(L("Sound"), footer: L("Stable Audio 3 on this Mac. The first use downloads the model, about 5 GB.")) {
-                if request.mark == nil {
-                    SymairaFormRow(L("Kind")) {
-                        SymairaSegmentedControl(
-                            L("Kind"), selection: $layer,
-                            options: SoundLayer.allCases.map { (value: $0, label: SoundText.layer($0)) })
-                        .frame(width: 320)
+        NavigationStack {
+            Form {
+                Section {
+                    if request.mark == nil {
+                        Picker(L("Kind"), selection: $layer) {
+                            ForEach(SoundLayer.allCases, id: \.self) { Text(SoundText.layer($0)).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .tint(SymairaTokens.selected)
                     }
-                    SymairaFormDivider()
-                }
-                SymairaFormRow(L("Description"), description: L("In English, e.g. rain on a window, distant thunder.")) {
-                    TextField(L("Description"), text: $description, axis: .vertical)
-                        .textFieldStyle(.symaira)
-                        .lineLimit(2...4)
-                        .frame(width: 300)
-                }
-                SymairaFormDivider()
-                SymairaFormRow(L("Length")) {
-                    SymairaFilterMenu(
-                        L("Length"), selection: $seconds,
-                        options: lengths.map { (value: $0, label: SoundText.seconds($0)) })
-                    .fixedSize()
-                }
-                SymairaFormDivider()
-                SymairaFormRow(L("Versions")) {
-                    SymairaSegmentedControl(L("Versions"), selection: $count, options: [1, 2, 3, 4].map { (value: $0, label: "\($0)") })
-                        .frame(width: 180)
-                }
-            }
-            if making {
-                HStack(spacing: SymairaSpacing.small) {
-                    ProgressView().controlSize(.small)
-                    Text(L("Making %d version(s)…", count))
-                        .symairaText(.caption)
-                        .foregroundStyle(SymairaTokens.ink2)
-                    Spacer()
-                    Button(L("Stop")) { task?.cancel() }
-                        .symairaButtonStyle(.secondary)
-                }
-            }
-            if !takes.isEmpty {
-                SymairaFormSection(L("Versions"), footer: L("Version n here is version n in the script: the same description and length make the same sound.")) {
-                    ForEach(takes) { take in
-                        if take.take > 1 { SymairaFormDivider() }
-                        TakeRow(
-                            take: take, chosen: chosen == take.take, playing: playing == take.take,
-                            play: { toggle(take) }, choose: { chosen = take.take }, save: { save(take) })
+                    TextField(text: $description, prompt: Text(L("In English, e.g. rain on a window, distant thunder.")), axis: .vertical) {
+                        Text(L("Description"))
                     }
+                    .lineLimit(2...4)
+                    .accessibilityLabel(L("Description"))
+                    Picker(L("Length"), selection: $seconds) {
+                        ForEach(lengths, id: \.self) { Text(SoundText.seconds($0)).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                    Picker(L("Versions"), selection: $count) {
+                        ForEach(1...4, id: \.self) { Text("\($0)").tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .tint(SymairaTokens.selected)
+                } header: {
+                    Text(L("Sound"))
+                } footer: {
+                    Text(L("Stable Audio 3 on this Mac. The first use downloads the model, about 5 GB."))
+                }
+                if making {
+                    Section {
+                        ProgressRow(text: L("Making %d version(s)…", count), stop: { task?.cancel() })
+                    }
+                }
+                if !takes.isEmpty {
+                    Section {
+                        ForEach(takes) { take in
+                            TakeRow(
+                                take: take, chosen: chosen == take.take, playing: playing == take.take,
+                                play: { toggle(take) }, choose: { chosen = take.take }, save: { save(take) })
+                        }
+                    } header: {
+                        Text(L("Versions"))
+                    } footer: {
+                        Text(L("Version n here is version n in the script: the same description and length make the same sound."))
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .safeAreaInset(edge: .top) {
+                if let problem {
+                    SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
+                        .padding([.horizontal, .top], SymairaSpacing.large)
+                }
+            }
+            .navigationTitle(request.mark.map { L("Try Versions of %@ %d", SoundText.layer($0.layer), $0.index) } ?? L("New Sound"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L("Cancel"), action: close)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(primaryTitle) { if takes.isEmpty { make() } else { keep() } }
+                        .disabled(primaryDisabled)
                 }
             }
         }
@@ -353,7 +367,8 @@ private struct TakeRow: View {
 
     var body: some View {
         HStack(spacing: SymairaSpacing.medium) {
-            SymairaIconButton(playing ? L("Stop") : L("Play Version %d", take.take), icon: playing ? .stop : .play, size: 16, action: play)
+            IconButton(playing ? L("Stop") : L("Play Version %d", take.take), icon: playing ? .stop : .play, action: play)
+                .help(playing ? L("Stop") : L("Play Version %d", take.take))
             Button(action: choose) {
                 HStack {
                     Text(L("Version %d", take.take))

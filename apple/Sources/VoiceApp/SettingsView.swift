@@ -10,43 +10,50 @@ struct SettingsView: View {
     @AppStorage(Preference.toolPath) private var toolPath = ""
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: SymairaSpacing.large) {
-                SymairaFormSection(L("Appearance")) {
-                    SymairaFormRow(L("Appearance")) {
-                        SymairaAppearancePicker(selection: $appearance)
-                    }
-                }
-                SymairaFormSection(
-                    L("Command Line Tool"),
-                    footer: L("The app does all its work through symsound. Leave the path empty to find it in the app, in ~/.local/bin or through Homebrew.")
-                ) {
-                    SymairaFormRow(
-                        L("Path"), description: model.client?.executable.path ?? L("Not found.")
-                    ) {
-                        TextField(L("Auto-detect"), text: $toolPath)
-                            .textFieldStyle(.symaira)
-                            .frame(width: 280)
-                            .onSubmit { model.locateTool() }
-                    }
-                }
-                SymairaFormSection(L("Setup"), footer: L("What symsound doctor reports about models, tools and voices.")) {
-                    if let doctor = model.doctor {
-                        ForEach(Array(doctor.findings.enumerated()), id: \.offset) { index, finding in
-                            if index > 0 { SymairaFormDivider() }
-                            SymairaFormRow(finding.name, description: finding.hint.map { "\(finding.detail)\n\($0)" } ?? finding.detail) {
-                                SymairaStatusLabel(label(finding.state), tone: tone(finding.state))
-                            }
-                        }
-                    } else if model.client == nil {
-                        SymairaNotice(message: L("The symsound command line tool was not found. Set its path in Settings."), tone: .critical)
-                    } else {
-                        SymairaLoadingState(L("Checking setup…"))
-                    }
+        Form {
+            Section(L("Appearance")) {
+                LabeledContent(L("Appearance")) {
+                    SymairaAppearancePicker(selection: $appearance).fixedSize()
                 }
             }
-            .padding(SymairaSpacing.xLarge)
+            Section {
+                LabeledContent {
+                    TextField(L("Path"), text: $toolPath, prompt: Text(L("Auto-detect")))
+                        .labelsHidden()
+                        .frame(width: 280)
+                        .accessibilityLabel(L("Path"))
+                        .onSubmit { model.locateTool() }
+                } label: {
+                    Text(L("Path"))
+                    Text(model.client?.executable.path ?? L("Not found."))
+                }
+            } header: {
+                Text(L("Command Line Tool"))
+            } footer: {
+                Text(L("The app does all its work through symsound. Leave the path empty to find it in the app, in ~/.local/bin or through Homebrew."))
+            }
+            Section {
+                if let doctor = model.doctor {
+                    ForEach(Array(doctor.findings.enumerated()), id: \.offset) { _, finding in
+                        LabeledContent {
+                            SymairaStatusLabel(label(finding.state), tone: tone(finding.state))
+                        } label: {
+                            Text(finding.name)
+                            Text(finding.hint.map { "\(finding.detail)\n\($0)" } ?? finding.detail)
+                        }
+                    }
+                } else if model.client == nil {
+                    SymairaNotice(message: L("The symsound command line tool was not found. Set its path in Settings."), tone: .critical)
+                } else {
+                    ProgressView(L("Checking setup…"))
+                }
+            } header: {
+                Text(L("Setup"))
+            } footer: {
+                Text(L("What symsound doctor reports about models, tools and voices."))
+            }
         }
+        .formStyle(.grouped)
     }
 
     private func label(_ state: String) -> String {

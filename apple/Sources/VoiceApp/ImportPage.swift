@@ -30,7 +30,7 @@ struct ImportPage: View {
     }
 
     var body: some View {
-        SymairaPage(title: L("Import"), subtitle: L("Turn a document into a script")) {
+        SymairaPage(title: L("Import"), subtitle: L("Turn a document into a script"), scrolls: false) {
             Button(working ? L("Creating Script…") : L("Create Script"), action: create)
                 .symairaButtonStyle(.primary)
                 .frame(minWidth: 170)
@@ -52,58 +52,60 @@ struct ImportPage: View {
             if let problem {
                 SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
             }
-            SymairaFormSection(
-                L("Document"),
-                footer: L("Text, Markdown, HTML, Word, RTF, OpenDocument, EPUB and PDF. The script is written next to the document.")
-            ) {
-                SymairaFormRow(L("Document"), description: document?.lastPathComponent ?? L("Nothing chosen yet.")) {
-                    Button(L("Choose Document…"), action: choose)
-                        .symairaButtonStyle(.secondary)
+            Form {
+                Section {
+                    LabeledContent {
+                        Button(L("Choose Document…"), action: choose)
+                            .symairaButtonStyle(.secondary)
+                    } label: {
+                        Text(L("Document"))
+                        Text(document?.lastPathComponent ?? L("Nothing chosen yet."))
+                    }
+                    Picker(selection: $voice) {
+                        Text(L("Decide Later")).tag("")
+                        ForEach(voiceNames, id: \.self) { Text($0).tag($0) }
+                    } label: {
+                        Text(L("Narrator"))
+                        Text(L("The voice for everything without a speaker."))
+                    }
+                    .pickerStyle(.menu)
+                } header: {
+                    Text(L("Document"))
+                } footer: {
+                    Text(L("Text, Markdown, HTML, Word, RTF, OpenDocument, EPUB and PDF. The script is written next to the document."))
                 }
-                SymairaFormDivider()
-                SymairaFormRow(L("Narrator"), description: L("The voice for everything without a speaker.")) {
-                    SymairaFilterMenu(
-                        L("Narrator"), selection: $voice,
-                        options: [(value: "", label: L("Decide Later"))] + voiceNames.map { (value: $0, label: $0) })
+                Section {
+                    Toggle(isOn: $expand) {
+                        Text(L("Write Out Numbers and Abbreviations"))
+                        Text(L("3. Oktober becomes dritter Oktober."))
+                    }
+                    .accessibilityLabel(L("Write Out Numbers and Abbreviations"))
+                    Toggle(isOn: $direct) {
+                        Text(L("Add Directions, Emphasis and Pauses"))
+                        Text(L("No word of the text is changed."))
+                    }
+                    .accessibilityLabel(L("Add Directions, Emphasis and Pauses"))
+                    Toggle(isOn: $cast) {
+                        Text(L("Mark Speakers in Dialogue"))
+                        Text(L("Adds @name: to paragraphs that are only speech. Speech inside narration stays with the narrator."))
+                    }
+                    .accessibilityLabel(L("Mark Speakers in Dialogue"))
+                } header: {
+                    Text(L("Language Model"))
+                } footer: {
+                    Text(
+                        hasLanguageModel
+                            ? L("The model reworks the script after the import. Its result is checked: a rewrite that changes other words is refused.")
+                            : L("No language model is set up. Set [llm] in the symsound configuration to use these."))
                 }
+                .toggleStyle(.switch)
+                .tint(SymairaTokens.selected)
+                .disabled(!hasLanguageModel)
             }
-            SymairaFormSection(
-                L("Language Model"),
-                footer: hasLanguageModel
-                    ? L("The model reworks the script after the import. Its result is checked: a rewrite that changes other words is refused.")
-                    : L("No language model is set up. Set [llm] in the symsound configuration to use these.")
-            ) {
-                SymairaFormRow(
-                    L("Write Out Numbers and Abbreviations"), description: L("3. Oktober becomes dritter Oktober.")
-                ) {
-                    switchControl($expand, L("Write Out Numbers and Abbreviations"))
-                }
-                SymairaFormDivider()
-                SymairaFormRow(
-                    L("Add Directions, Emphasis and Pauses"), description: L("No word of the text is changed.")
-                ) {
-                    switchControl($direct, L("Add Directions, Emphasis and Pauses"))
-                }
-                SymairaFormDivider()
-                SymairaFormRow(
-                    L("Mark Speakers in Dialogue"),
-                    description: L("Adds @name: to paragraphs that are only speech. Speech inside narration stays with the narrator.")
-                ) {
-                    switchControl($cast, L("Mark Speakers in Dialogue"))
-                }
-            }
-            .disabled(!hasLanguageModel)
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
         }
         .task { await model.loadVoices() }
-    }
-
-    /// A switch without a text of its own, centered on the label line of its row (the row aligns
-    /// trailing content on the first text baseline, which a switch does not have).
-    private func switchControl(_ isOn: Binding<Bool>, _ label: String) -> some View {
-        Toggle(isOn: isOn) { EmptyView() }
-            .toggleStyle(.symairaSwitch)
-            .accessibilityLabel(label)
-            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
     }
 
     private func choose() {

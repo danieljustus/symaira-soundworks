@@ -396,9 +396,9 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -1404,12 +1404,12 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "symaira-core-exit"
 version = "0.0.0"
-source = "git+https://github.com/danieljustus/symaira-corekit?rev=a4d2800b4b72d7360d43cdc3b5056056eed0e445#ae81361c56f0ed04010654cb62459e10cb69dcde"
+source = "git+https://github.com/danieljustus/symaira-corekit?rev=b07e6060ca38511957f27928bfa97a611b08a497#e76ff4b4156a279c62b91a827ef4fcf33a5d9f37"
 
 [[package]]
 name = "symaira-core-llm"
 version = "0.0.0"
-source = "git+https://github.com/danieljustus/symaira-corekit?rev=a4d2800b4b72d7360d43cdc3b5056056eed0e445#ae81361c56f0ed04010654cb62459e10cb69dcde"
+source = "git+https://github.com/danieljustus/symaira-corekit?rev=b07e6060ca38511957f27928bfa97a611b08a497#e76ff4b4156a279c62b91a827ef4fcf33a5d9f37"
 dependencies = [
  "reqwest",
  "serde",
@@ -1424,7 +1424,7 @@ dependencies = [
 [[package]]
 name = "symaira-core-secretref"
 version = "0.0.0"
-source = "git+https://github.com/danieljustus/symaira-corekit?rev=a4d2800b4b72d7360d43cdc3b5056056eed0e445#ae81361c56f0ed04010654cb62459e10cb69dcde"
+source = "git+https://github.com/danieljustus/symaira-corekit?rev=b07e6060ca38511957f27928bfa97a611b08a497#e76ff4b4156a279c62b91a827ef4fcf33a5d9f37"
 dependencies = [
  "rustix",
  "serde",
@@ -1434,7 +1434,7 @@ dependencies = [
 [[package]]
 name = "symaira-core-version"
 version = "0.0.0"
-source = "git+https://github.com/danieljustus/symaira-corekit?rev=a4d2800b4b72d7360d43cdc3b5056056eed0e445#ae81361c56f0ed04010654cb62459e10cb69dcde"
+source = "git+https://github.com/danieljustus/symaira-corekit?rev=b07e6060ca38511957f27928bfa97a611b08a497#e76ff4b4156a279c62b91a827ef4fcf33a5d9f37"
 dependencies = [
  "serde",
  "serde_json",
@@ -1823,9 +1823,9 @@ dependencies = [
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",

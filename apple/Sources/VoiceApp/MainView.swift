@@ -84,7 +84,7 @@ private struct Sidebar: View {
     /// One line about whether the tool behind the app can work.
     private var status: (text: String, tone: SymairaTone) {
         guard model.client != nil else { return (L("Tool not found"), .critical) }
-        if model.isRendering { return (L("Rendering…"), .informative) }
+        if model.isRendering { return (L("Rendering…"), .neutral) }
         guard let doctor = model.doctor else { return (L("Checking setup…"), .neutral) }
         return doctor.ok ? (L("Ready"), .positive) : (L("Setup incomplete"), .warning)
     }

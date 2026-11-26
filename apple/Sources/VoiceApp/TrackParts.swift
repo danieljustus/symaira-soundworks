@@ -331,94 +331,104 @@ struct ExportSheet: View {
     var body: some View {
         @Bindable var model = model
         let options = model.exportOptions
-        SymairaSheetScaffold(
-            title: L("Export"), dismiss: { model.showsExport = false }, primaryTitle: L("Choose Destination…"),
-            primary: {
-                // A narrator typed without Return still goes into the script before the export.
-                Task {
-                    await model.setNarrator(narrator)
-                    model.export()
-                }
-            }
-        ) {
-            bookSection
-            SymairaFormSection(L("File")) {
-                SymairaFormRow(
-                    L("Audible (ACX)"),
-                    description: options.acx
-                        ? L("One MP3 per chapter, 192 kbit/s, 44.1 kHz, −20 LUFS, peaks below −3 dB.")
-                        : L("Sets everything below to what Audible asks for.")
-                ) {
-                    Toggle(isOn: $model.exportOptions.acx) { EmptyView() }
-                        .toggleStyle(.symairaSwitch)
-                        .accessibilityLabel(L("Audible (ACX)"))
-                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                }
-                SymairaFormDivider()
-                SymairaFormRow(L("Format"), description: formatDescription(options.format)) {
-                    SymairaSegmentedControl(
-                        L("Format"), selection: $model.exportOptions.format,
-                        options: [(.m4b, "M4B"), (.m4a, "M4A"), (.mp3, "MP3"), (.wav, "WAV")]
-                    )
-                    .frame(width: 240)
+        NavigationStack {
+            Form {
+                bookSection
+                Section(L("File")) {
+                    Toggle(isOn: $model.exportOptions.acx) {
+                        Text(L("Audible (ACX)"))
+                        Text(
+                            options.acx
+                                ? L("One MP3 per chapter, 192 kbit/s, 44.1 kHz, −20 LUFS, peaks below −3 dB.")
+                                : L("Sets everything below to what Audible asks for."))
+                    }
+                    .toggleStyle(.switch)
+                    .tint(SymairaTokens.selected)
+                    .accessibilityLabel(L("Audible (ACX)"))
+                    Picker(selection: $model.exportOptions.format) {
+                        Text("M4B").tag(ExportOptions.Format.m4b)
+                        Text("M4A").tag(ExportOptions.Format.m4a)
+                        Text("MP3").tag(ExportOptions.Format.mp3)
+                        Text("WAV").tag(ExportOptions.Format.wav)
+                    } label: {
+                        Text(L("Format"))
+                        Text(formatDescription(options.format))
+                    }
+                    .pickerStyle(.segmented)
+                    .tint(SymairaTokens.selected)
                     .disabled(options.acx)
-                }
-                SymairaFormDivider()
-                SymairaFormRow(
-                    L("Bit Rate"),
-                    description: options.format.takesBitrate
-                        ? L("96 kbit/s is plenty for speech.") : L("WAV is uncompressed and has no bit rate.")
-                ) {
-                    SymairaFilterMenu(
-                        L("Bit Rate"), selection: $model.exportOptions.bitrate,
-                        options: [64, 96, 128, 192].map { (value: $0, label: L("%d kbit/s", $0)) })
+                    Picker(selection: $model.exportOptions.bitrate) {
+                        ForEach([64, 96, 128, 192], id: \.self) { Text(L("%d kbit/s", $0)).tag($0) }
+                    } label: {
+                        Text(L("Bit Rate"))
+                        Text(
+                            options.format.takesBitrate
+                                ? L("96 kbit/s is plenty for speech.") : L("WAV is uncompressed and has no bit rate."))
+                    }
+                    .pickerStyle(.menu)
                     .disabled(!options.format.takesBitrate || options.acx)
                 }
-            }
-            SymairaFormSection(
-                L("Loudness"),
-                footer: L("Needs FFmpeg. Podcasts usually aim for −16 LUFS, audiobooks for about −19 LUFS. Peaks are kept below −1.5 dB.")
-            ) {
-                SymairaFormRow(L("Target")) {
-                    SymairaFilterMenu(
+                Section {
+                    Picker(
                         L("Target"),
                         selection: Binding(
                             get: { model.exportOptions.lufs ?? 0 },
-                            set: { model.exportOptions.lufs = $0 == 0 ? nil : $0 }),
-                        options: [
-                            (value: 0.0, label: L("As Rendered")), (value: -16.0, label: L("−16 LUFS, Podcast")),
-                            (value: -19.0, label: L("−19 LUFS, Audiobook")),
-                            (value: -23.0, label: L("−23 LUFS, Broadcast")),
-                            (value: -20.0, label: L("−20 LUFS, Audible")),
-                        ])
+                            set: { model.exportOptions.lufs = $0 == 0 ? nil : $0 })
+                    ) {
+                        Text(L("As Rendered")).tag(0.0)
+                        Text(L("−16 LUFS, Podcast")).tag(-16.0)
+                        Text(L("−19 LUFS, Audiobook")).tag(-19.0)
+                        Text(L("−23 LUFS, Broadcast")).tag(-23.0)
+                        Text(L("−20 LUFS, Audible")).tag(-20.0)
+                    }
+                    .pickerStyle(.menu)
                     .disabled(options.acx)
+                } header: {
+                    Text(L("Loudness"))
+                } footer: {
+                    Text(L("Needs FFmpeg. Podcasts usually aim for −16 LUFS, audiobooks for about −19 LUFS. Peaks are kept below −1.5 dB."))
                 }
-            }
-            SymairaFormSection(L("Chapters")) {
-                if let chapters = model.info?.project.chapters, chapters.count > 1 {
-                    SymairaFormRow(L("Chapters")) {
-                        SymairaSegmentedControl(
+                Section(L("Chapters")) {
+                    if let chapters = model.info?.project.chapters, chapters.count > 1 {
+                        Picker(
                             L("Chapters"),
                             selection: Binding(
                                 get: { model.exportOptions.chapter ?? -1 },
-                                set: { model.exportOptions.chapter = $0 < 0 ? nil : $0 }),
-                            options: [(value: -1, label: L("All")), (value: model.chapterIndex, label: L("This Chapter"))]
-                        )
-                        .frame(width: 240)
+                                set: { model.exportOptions.chapter = $0 < 0 ? nil : $0 })
+                        ) {
+                            Text(L("All")).tag(-1)
+                            Text(L("This Chapter")).tag(model.chapterIndex)
+                        }
+                        .pickerStyle(.segmented)
+                        .tint(SymairaTokens.selected)
                     }
-                    SymairaFormDivider()
+                    Toggle(isOn: $model.exportOptions.split) {
+                        Text(L("One File per Chapter"))
+                        Text(
+                            options.split
+                                ? L("You choose a folder; every chapter becomes its own file.")
+                                : L("One file with chapter marks."))
+                    }
+                    .toggleStyle(.switch)
+                    .tint(SymairaTokens.selected)
+                    .disabled(options.acx)
+                    .accessibilityLabel(L("One File per Chapter"))
                 }
-                SymairaFormRow(
-                    L("One File per Chapter"),
-                    description: options.split
-                        ? L("You choose a folder; every chapter becomes its own file.")
-                        : L("One file with chapter marks.")
-                ) {
-                    Toggle(isOn: $model.exportOptions.split) { EmptyView() }
-                        .toggleStyle(.symairaSwitch)
-                        .disabled(options.acx)
-                        .accessibilityLabel(L("One File per Chapter"))
-                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(L("Export"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L("Cancel")) { model.showsExport = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L("Choose Destination…")) {
+                        // A narrator typed without Return still goes into the script before the export.
+                        Task {
+                            await model.setNarrator(narrator)
+                            model.export()
+                        }
+                    }
                 }
             }
         }
@@ -428,11 +438,8 @@ struct ExportSheet: View {
 
     /// Cover and narrator live in the head of the script, so every export of it carries them.
     private var bookSection: some View {
-        SymairaFormSection(
-            L("Book"),
-            footer: L("Written into the head of the script. M4B, M4A and MP3 carry the cover for players such as Apple Books; Audible takes its cover separately.")
-        ) {
-            SymairaFormRow(L("Cover"), description: coverDescription) {
+        Section {
+            LabeledContent {
                 HStack(spacing: SymairaSpacing.small) {
                     if let file = model.coverFile, let image = NSImage(contentsOf: file) {
                         Image(nsImage: image)
@@ -449,15 +456,20 @@ struct ExportSheet: View {
                     Button(L("Choose Image…"), action: chooseCover)
                         .symairaButtonStyle(.secondary)
                 }
+            } label: {
+                Text(L("Cover"))
+                Text(coverDescription)
             }
-            SymairaFormDivider()
-            SymairaFormRow(L("Narrator"), description: L("Shown as album artist and composer.")) {
-                TextField(L("Name"), text: $narrator)
-                    .textFieldStyle(.symaira)
-                    .frame(width: 200)
-                    .onSubmit { Task { await model.setNarrator(narrator) } }
-                    .accessibilityLabel(L("Narrator"))
+            TextField(text: $narrator, prompt: Text(L("Name"))) {
+                Text(L("Narrator"))
+                Text(L("Shown as album artist and composer."))
             }
+            .onSubmit { Task { await model.setNarrator(narrator) } }
+            .accessibilityLabel(L("Narrator"))
+        } header: {
+            Text(L("Book"))
+        } footer: {
+            Text(L("Written into the head of the script. M4B, M4A and MP3 carry the cover for players such as Apple Books; Audible takes its cover separately."))
         }
     }
 

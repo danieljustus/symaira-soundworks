@@ -219,12 +219,18 @@ private struct CastPanel: View {
                     .symairaText(.caption)
                     .foregroundStyle(SymairaTokens.ink3)
             } else {
-                SymairaFilterMenu(
+                Picker(
                     L("Voice"),
                     selection: Binding(
                         get: { speaker.voice ?? "" },
-                        set: { model.setCast(speaker: speaker.name, voice: $0.isEmpty ? nil : $0) }),
-                    options: [(value: "", label: L("Choose a Voice"))] + library.map { (value: $0, label: $0) })
+                        set: { model.setCast(speaker: speaker.name, voice: $0.isEmpty ? nil : $0) })
+                ) {
+                    Text(L("Choose a Voice")).tag("")
+                    ForEach(library, id: \.self) { Text($0).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
                 .disabled(model.isApplying || model.isRendering)
                 if !speaker.ready {
                     SymairaStatusLabel(L("Needs a voice before rendering"), tone: .warning)
@@ -287,57 +293,67 @@ struct NewScriptSheet: View {
     }
 
     var body: some View {
-        SymairaSheetScaffold(
-            title: L("Create Script"), dismiss: { model.showsNewScript = false },
-            primaryTitle: working ? L("Creating Script…") : L("Choose Location…"),
-            primaryDisabled: working || (start == .pasted && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty),
-            primary: create
-        ) {
-            if let problem {
-                SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
-            }
-            SymairaFormSection(L("Script")) {
-                SymairaFormRow(L("Title")) {
-                    TextField(L("e.g. Episode 1"), text: $title)
-                        .textFieldStyle(.symaira)
-                        .frame(width: 260)
-                        .accessibilityLabel(L("Title"))
-                }
-                SymairaFormDivider()
-                SymairaFormRow(L("Narrator"), description: L("The voice for everything without a speaker.")) {
-                    SymairaFilterMenu(
-                        L("Narrator"), selection: $voice,
-                        options: [(value: "", label: L("Default Voice"))] + voiceNames.map { (value: $0, label: $0) })
-                }
-                SymairaFormDivider()
-                SymairaFormRow(L("Start With"), description: startDescription) {
-                    SymairaSegmentedControl(
-                        L("Start With"), selection: $start,
-                        options: [
-                            (value: Start.empty, label: L("Empty")), (value: Start.audiobook, label: L("Audiobook")),
-                            (value: Start.podcast, label: L("Podcast")), (value: Start.pasted, label: L("Pasted Text")),
-                        ]
-                    )
-                    .frame(width: 440)
-                }
-            }
-            if start == .pasted {
-                SymairaFormSection(
-                    L("Text"), footer: L("Taken as it is: marks like @name:, {direction} and [1s] in the text count.")
-                ) {
-                    TextEditor(text: $text)
-                        .font(.system(.body, design: .monospaced))
-                        .scrollContentBackground(.hidden)
-                        .frame(minHeight: 200)
-                        .accessibilityLabel(L("Text"))
-                    Button(L("Paste from Clipboard")) {
-                        text = NSPasteboard.general.string(forType: .string) ?? text
+        NavigationStack {
+            Form {
+                Section(L("Script")) {
+                    TextField(L("Title"), text: $title, prompt: Text(L("e.g. Episode 1")))
+                    Picker(selection: $voice) {
+                        Text(L("Default Voice")).tag("")
+                        ForEach(voiceNames, id: \.self) { Text($0).tag($0) }
+                    } label: {
+                        Text(L("Narrator"))
+                        Text(L("The voice for everything without a speaker."))
                     }
-                    .symairaButtonStyle(.secondary)
+                    .pickerStyle(.menu)
+                    Picker(selection: $start) {
+                        Text(L("Empty")).tag(Start.empty)
+                        Text(L("Audiobook")).tag(Start.audiobook)
+                        Text(L("Podcast")).tag(Start.podcast)
+                        Text(L("Pasted Text")).tag(Start.pasted)
+                    } label: {
+                        Text(L("Start With"))
+                        Text(startDescription)
+                    }
+                    .pickerStyle(.segmented)
+                    .tint(SymairaTokens.selected)
+                }
+                if start == .pasted {
+                    Section {
+                        TextEditor(text: $text)
+                            .font(.system(.body, design: .monospaced))
+                            .scrollContentBackground(.hidden)
+                            .frame(minHeight: 200)
+                            .accessibilityLabel(L("Text"))
+                        Button(L("Paste from Clipboard")) {
+                            text = NSPasteboard.general.string(forType: .string) ?? text
+                        }
+                        .symairaButtonStyle(.secondary)
+                    } header: {
+                        Text(L("Text"))
+                    } footer: {
+                        Text(L("Taken as it is: marks like @name:, {direction} and [1s] in the text count."))
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .safeAreaInset(edge: .top) {
+                if let problem {
+                    SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
+                        .padding([.horizontal, .top], SymairaSpacing.large)
+                }
+            }
+            .navigationTitle(L("Create Script"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L("Cancel")) { model.showsNewScript = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(working ? L("Creating Script…") : L("Choose Location…"), action: create)
+                        .disabled(working || (start == .pasted && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 }
             }
         }
-        .frame(width: 760)
+        .frame(width: 760, height: 560)
         .task { await model.loadVoices() }
     }
 

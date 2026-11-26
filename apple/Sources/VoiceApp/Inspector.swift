@@ -112,7 +112,7 @@ private struct SegmentInspector: View {
                 .symairaText(.heading)
                 .foregroundStyle(SymairaTokens.ink)
             Spacer()
-            SymairaIconButton(L("Play Sentence"), icon: .play, size: 16) { playSentence() }
+            IconButton(L("Play Sentence"), icon: .play) { playSentence() }
                 .help(L("Play Sentence"))
                 .disabled(segment.status == .missing)
         }
@@ -142,12 +142,17 @@ private struct SegmentInspector: View {
         if !segment.isHeading {
             SymairaFormDivider()
             SectionLabel(L("Speaker"))
-            SymairaFilterMenu(
+            Picker(
                 L("Speaker"),
                 selection: Binding(
                     get: { voices.contains { $0.key == segment.voice } ? segment.voice : "" },
-                    set: { model.setSpeaker(segment: segment.index, speaker: $0.isEmpty ? nil : $0) }),
-                options: [(value: "", label: L("Narrator"))] + voices.map { (value: $0.key, label: $0.key) })
+                    set: { model.setSpeaker(segment: segment.index, speaker: $0.isEmpty ? nil : $0) })
+            ) {
+                Text(L("Narrator")).tag("")
+                ForEach(voices.map(\.key), id: \.self) { Text($0).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
             Text(L("Speaks the whole paragraph."))
                 .symairaText(.caption)
                 .foregroundStyle(SymairaTokens.ink3)
@@ -272,10 +277,12 @@ private struct PauseInspector: View {
                 .foregroundStyle(SymairaTokens.ink3)
 
             SectionLabel(L("Length"))
-            SymairaSegmentedControl(
-                L("Length"),
-                selection: Binding(get: { pause.ms }, set: { model.setPause(afterSegment: segment.index, ms: $0) }),
-                options: [200, 500, 1000, 2000].map { (value: $0, label: PauseLength.text(ms: $0)) })
+            Picker(L("Length"), selection: Binding(get: { pause.ms }, set: { model.setPause(afterSegment: segment.index, ms: $0) })) {
+                ForEach([200, 500, 1000, 2000], id: \.self) { Text(PauseLength.text(ms: $0)).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .tint(SymairaTokens.selected)
             HStack(spacing: SymairaSpacing.small) {
                 TextField("600", text: $custom)
                     .textFieldStyle(.symaira)
