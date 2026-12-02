@@ -342,7 +342,7 @@ pub enum MarkKind {
     Pause(u32),
     /// Stage direction. Empty text resets to the speaker's default.
     Direction(String),
-    /// Engine specific audio tag such as `[lacht]`.
+    /// Audio tag as written, e.g. `[laughs]` or its German name `[lacht]`.
     Tag(String),
 }
 
@@ -776,6 +776,15 @@ impl<'a> Parser<'a> {
                             );
                             i = close + 1;
                         } else if is_tag(&inner) {
+                            if crate::tags::canonical(&inner).is_none() {
+                                self.warn(
+                                    ch.off,
+                                    format!(
+                                        "audio tag [{}] is not in the tag list; voices that take tags get it as written, and engines with a fixed list leave it out",
+                                        inner.trim()
+                                    ),
+                                );
+                            }
                             out.mark(MarkKind::Tag(inner.trim().to_owned()), mark_span);
                             i = close + 1;
                         } else {
@@ -1367,6 +1376,18 @@ mod tests {
         assert_eq!(para.marks[0].at, 0);
         assert_eq!(para.marks[1].kind, MarkKind::Direction(String::new()));
         assert_eq!(para.marks[2].kind, MarkKind::Tag("lacht".to_owned()));
+    }
+
+    #[test]
+    fn unknown_tags_are_kept_with_a_warning() {
+        let script = parse("[lacht] Gut. [laughs] Gut.\n\n[sic] So.\n").unwrap();
+        assert_eq!(script.warnings.len(), 1, "{:?}", script.warnings);
+        assert_eq!(script.warnings[0].line, 3);
+        assert!(script.warnings[0].message.contains("[sic]"));
+        assert_eq!(
+            paragraphs(&script)[1].marks[0].kind,
+            MarkKind::Tag("sic".to_owned())
+        );
     }
 
     #[test]

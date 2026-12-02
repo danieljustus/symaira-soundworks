@@ -381,7 +381,7 @@ fn tokens(para: &Paragraph, start: usize, end: usize) -> Vec<Token> {
 }
 
 /// Text for the engine: capitals for strong emphasis and inline tags where the
-/// engine understands them, then the lexicon.
+/// engine understands them (by their English name), then the lexicon.
 fn spoken(para: &Paragraph, start: usize, end: usize, voice: &Voice, meta: &Meta) -> String {
     let caps = voice.capabilities();
     let capitals = caps.emphasis == EmphasisMode::Capitals;
@@ -392,6 +392,7 @@ fn spoken(para: &Paragraph, start: usize, end: usize, voice: &Voice, meta: &Meta
                 && mark.at >= start
                 && mark.at < end
             {
+                let tag = crate::tags::canonical(tag).unwrap_or(tag);
                 inserts.push((mark.at, format!("[{tag}] ")));
             }
         }
@@ -1150,6 +1151,49 @@ mod tests {
         ] {
             assert_eq!(unbracket(written), spoken);
         }
+    }
+
+    #[test]
+    fn tags_reach_the_engine_by_their_english_name() {
+        use crate::config::ProviderKind;
+        use crate::voice::{Backend, ProviderVoice};
+        let eleven = Voice {
+            key: "host".to_owned(),
+            backend: Backend::Provider(ProviderVoice {
+                provider: "p".to_owned(),
+                kind: ProviderKind::Elevenlabs,
+                base_url: String::new(),
+                api_key: None,
+                model: "eleven_v3".to_owned(),
+                voice: "v1".to_owned(),
+            }),
+            style: None,
+            language: None,
+            fingerprint: String::new(),
+            library: None,
+        };
+        let spoken_of = |source: &str| {
+            let script = script::parse(source).unwrap();
+            let para = script
+                .blocks
+                .iter()
+                .find_map(|b| match b {
+                    script::Block::Paragraph(p) => Some(p),
+                    _ => None,
+                })
+                .unwrap();
+            spoken(para, 0, para.text.len(), &eleven, &script.meta)
+        };
+        let german = spoken_of("[lacht] Das war knapp. [Räuspert sich] Also.\n");
+        assert_eq!(german, "[laughs] Das war knapp. [clears throat] Also.");
+        assert_eq!(
+            spoken_of("[laughs] Das war knapp. [clears throat] Also.\n"),
+            german
+        );
+        assert_eq!(
+            spoken_of("[strong French accent] Bonjour.\n"),
+            "[strong French accent] Bonjour."
+        );
     }
 
     #[test]

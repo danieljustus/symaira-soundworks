@@ -125,7 +125,7 @@ pub enum EmphasisMode {
 pub struct Capabilities {
     /// Directions change the delivery.
     pub style: bool,
-    /// Audio tags such as `[lacht]` are understood.
+    /// Audio tags such as `[laughs]` are understood.
     pub tags: bool,
     pub emphasis: EmphasisMode,
 }

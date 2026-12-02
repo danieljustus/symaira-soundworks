@@ -30,6 +30,7 @@ pub mod soundlist;
 pub mod soundmix;
 pub mod split;
 pub mod synth;
+pub mod tags;
 pub mod verify;
 pub mod voice;
 pub mod voicedesign;

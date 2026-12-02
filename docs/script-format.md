@@ -147,12 +147,26 @@ marks is mixed in stereo; one without stays mono.
 ### Audio tags
 
 ```markdown
-[lacht] Das war knapp.
+[laughs] Das war knapp. [sighs] Also gut.
+[lacht] Das war knapp. [seufzt] Also gut.
 ```
 
 Text in brackets that is not a length and does not start with `music:`, `ambience:` or `sfx:` is
-handed to voices that understand tags (ElevenLabs v3) and left out for all others, with a
-warning.
+an audio tag. Tags are English, whatever language is spoken, because every engine that performs
+them reads English. A German name works as well and means the same tag: both lines above give
+the same recording. The list is the one Seed TTS 3.0 documents, 82 tags, with German names in
+`crates/symsound-core/src/tags.rs`:
+
+| Kind | Holds | Examples (German name) |
+| --- | --- | --- |
+| Emotion | until the next tag | `[happy]` (`fröhlich`), `[worried]` (`besorgt`), `[sarcastic]` (`sarkastisch`) |
+| Delivery | until the next tag | `[whispering]` (`flüsternd`), `[slow]` (`langsam`), `[panting]` (`keuchend`) |
+| Vocal sound | once, where it stands | `[laughs]` (`lacht`), `[sighs]` (`seufzt`), `[clears throat]` (`räuspert sich`) |
+
+Voices that understand tags (ElevenLabs v3) get the English name. A tag in neither list is kept
+and handed on as written, with a warning, since an engine with a fixed list leaves it out. Voices
+without tags (VoxCPM2, OpenAI-compatible) leave every tag out, with a warning; for the delivery
+of a whole paragraph use a direction in braces.
 
 ## Why this format
 
