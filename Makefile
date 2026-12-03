@@ -1,7 +1,15 @@
-DEV := /Users/daniel/.local/bin/dev-external
-# Build output lives outside the repository (see Dev/Verwaltung/ABLAGEREGELN.md).
-BUILDS := /Volumes/1TB_NVMe_SN850X/Dev/Symaira_Dev/builds/symaira-soundworks
-ENGINE_OUT := $(BUILDS)/engine/.build/out/Products/Release
+# All build output goes to $(BUILDS). The maintainer's Mac runs every tool through a wrapper
+# (dev-external) that keeps it on an external disk; anywhere else the tools run directly and
+# the output lands in build/ inside the repository. Override either: make BUILDS=/some/dir
+DEV ?= $(wildcard $(HOME)/.local/bin/dev-external)
+ifeq ($(DEV),)
+BUILDS ?= $(CURDIR)/build
+else
+BUILDS ?= /Volumes/1TB_NVMe_SN850X/Dev/Symaira_Dev/builds/symaira-soundworks
+endif
+export CARGO_TARGET_DIR := $(BUILDS)/target
+ENGINE_BUILD := $(BUILDS)/engine/.build
+ENGINE_OUT := $(ENGINE_BUILD)/out/Products/Release
 PREFIX ?= $(HOME)/.local
 
 .PHONY: build test lint fmt check engine install apple-test apple-build apple-check apple-release apple-install dmg
@@ -23,19 +31,20 @@ check: lint test
 
 # The model worker (Swift, MLX).
 engine:
-	$(DEV) swift build -c release --package-path engine
+	$(DEV) swift build -c release --package-path engine --scratch-path $(ENGINE_BUILD)
 
 # CLI and worker under $(PREFIX): bin/symsound and libexec/symsound/.
 install: engine
 	$(DEV) cargo build --release -p symsound
-	scripts/install.sh "$(PREFIX)" "$(BUILDS)/target/release/symsound" "$(ENGINE_OUT)"
+	scripts/install.sh "$(PREFIX)" "$(CARGO_TARGET_DIR)/release/symsound" "$(ENGINE_OUT)"
 
 # The app: package tests, generated Xcode project, build, interface review.
 APPLE_BUILDS := $(BUILDS)/apple
-GUI_REVIEW := /Volumes/1TB_NVMe_SN850X/Dev/Symaira_Dev/Repos/symaira-corekit/swift/scripts/gui-review.py
+# The interface review of the pinned CoreKit, from the checkout that apple-build resolves.
+GUI_REVIEW := $(APPLE_BUILDS)/SourcePackages/checkouts/symaira-corekit/swift/scripts/gui-review.py
 
 apple-test:
-	$(DEV) swift test --package-path apple
+	$(DEV) swift test --package-path apple --scratch-path $(APPLE_BUILDS)/.build
 
 apple-build:
 	cd apple && xcodegen generate --quiet
@@ -70,4 +79,4 @@ apple-install: apple-release
 
 dmg: engine apple-release
 	$(DEV) cargo build --release -p symsound
-	scripts/package-dmg.sh "$(APP_RELEASE)" "$(BUILDS)/target/release/symsound" "$(ENGINE_OUT)" "$(BUILDS)/dmg"
+	scripts/package-dmg.sh "$(APP_RELEASE)" "$(CARGO_TARGET_DIR)/release/symsound" "$(ENGINE_OUT)" "$(BUILDS)/dmg"

@@ -1,5 +1,9 @@
 # Symaira Soundworks
 
+[![CI](https://github.com/danieljustus/symaira-soundworks/actions/workflows/ci.yml/badge.svg)](https://github.com/danieljustus/symaira-soundworks/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/danieljustus/symaira-soundworks)](https://github.com/danieljustus/symaira-soundworks/releases/latest)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
 ![Symaira Soundworks](docs/assets/social-preview.png)
 
 Makes audio from text, on this Mac: audiobooks, podcasts and speech, and the music and sound
@@ -196,18 +200,18 @@ exports it or removes it. **Import** turns a document into a script.
 
 ## Voices
 
-`voice design` and `voice clone` make a draft: a voice folder outside the library, to listen to
-before it is kept. A designed voice is made from traits that become the description the model
-reads (VoxCPM2 takes a description, not a pitch or an age; English words, because it follows
+The voice library is a folder on this Mac, `~/.config/symsound/voices` (`SYMSOUND_CONFIG_DIR`
+moves it). `voice design` and `voice clone` make a draft: a voice folder outside the library, to
+listen to before it is kept. A designed voice is made from traits that become the description the
+model reads (VoxCPM2 takes a description, not a pitch or an age; English words, because it follows
 English best): `--gender female|male`, `--age child|young|adult|middle|old`, and from -2 to 2
 `--pitch` (deep to high), `--warmth`, `--texture` (clear to rough), `--energy` (calm to lively)
 and `--pace`, plus free text. `--variant` picks another voice for the same description,
 `--strength` (1 to 3) how strictly the model follows it, `--steps` (4 to 30) how long it works.
 The same settings give the same recording, bit for bit: measured twice on 24 November 2026. The
 recording is the voice from then on; the traits are kept in `voice.toml` under `[designed]` to
-design it again, and change no clip. A preview took 21 s on an M4 Pro with `--no-check` (what
-the app uses) and 40 s by default, when it also listens back to whether the recording says its
-text.
+design it again, and change no clip. A preview took 21 s on an M4 Pro with `--no-check` (what the
+app uses) and 40 s by default, when it also listens back to whether the recording says its text.
 
 A voice file (`.symvoice`) is a library voice as one ZIP archive: `voice.toml` with the
 transcript, the recording and a manifest with its checksum. Importing checks every entry before
@@ -309,9 +313,10 @@ make apple-check   # Swift tests, app build, texts, interface review
 make dmg           # app with symsound and the worker inside, signed and notarized disk image
 ```
 
-Build output goes outside the repository (see the `Makefile`). GitHub Actions runs the same
-format, Clippy and test steps of the Rust workspace on Linux for every push to `main`; the
-worker and the app are checked locally.
+The app needs [XcodeGen](https://github.com/yonaskolb/XcodeGen) as well. Build output goes to
+`build/`; `make BUILDS=/some/dir …` puts it elsewhere. GitHub Actions runs the same format,
+Clippy and test steps of the Rust workspace on Linux for every push to `main`; the worker and the
+app are checked locally.
 
 ### Versions
 
@@ -326,6 +331,12 @@ symsound version             # symsound 0.1.0 (v0.1.0); after the tag e.g. (v0.1
 
 The worker keeps its own version, which `symsound doctor` shows.
 
+## Contributing
+
+Issues and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) says how to build and
+what to check. Report security problems privately, see [SECURITY.md](.github/SECURITY.md).
+
 ## License
 
-Apache-2.0, see [LICENSE](LICENSE).
+Apache-2.0, see [LICENSE](LICENSE). The models are not part of this repository and come under
+their own licenses (see [Music and sound effects](#music-and-sound-effects) for Stable Audio).

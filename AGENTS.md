@@ -32,8 +32,9 @@ make install       # symsound and the worker under ~/.local
 make dmg           # signed, notarized disk image: app with symsound and the worker inside
 ```
 
-Builds go through `dev-external` and write outside the repository:
-`Symaira_Dev/builds/symaira-soundworks/`.
+Build output goes to `$(BUILDS)` (`make BUILDS=…` overrides it). On the maintainer's Mac the
+tools run through `dev-external` and write to `Symaira_Dev/builds/symaira-soundworks/`; without
+it they run directly and write to `build/` in the repository.
 
 ## Trying it without touching the user's voices
 

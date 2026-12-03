@@ -1,8 +1,7 @@
 name: CI
 
 # The Rust command line and its core library. The Swift model worker and the app are checked
-# locally (`make engine`, `make apple-check`): macOS minutes cost ten times as much on a private
-# repository.
+# locally (`make engine`, `make apple-check`).
 
 on:
   push:

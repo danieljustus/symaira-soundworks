@@ -1,0 +1,44 @@
+name: Bug report
+description: Something does not work as the README or the help says
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Paste errors as text.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce
+      description: The command or the steps in the app. A short script that shows the problem helps most; please do not attach voice recordings of real people.
+      placeholder: |
+        symsound render chapter.voice.md
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: symsound version and doctor
+      description: Output of `symsound version` and `symsound doctor`.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and macOS
+      placeholder: MacBook Pro M4 Pro, 48 GB, macOS 26.1
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Installed from
+      options:
+        - Release disk image
+        - Source (make install)
+    validations:
+      required: true

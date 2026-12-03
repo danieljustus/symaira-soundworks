@@ -1,0 +1,16 @@
+name: Idea or request
+description: Something Symaira Soundworks should do
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to make
+      description: The audiobook, podcast or sound you are working on and where the tool gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help
+      description: A command, a mark in the script or a change in the app. Optional.

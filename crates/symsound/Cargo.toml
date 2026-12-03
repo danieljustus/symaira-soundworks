@@ -1,10 +1,11 @@
 [package]
 name = "symsound"
-description = "Symaira Soundworks: audiobooks, podcasts and speech from text, on this Mac"
+description = "Symaira Soundworks: audiobooks, podcasts, speech, music and sound effects from text, on this Mac"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [[bin]]

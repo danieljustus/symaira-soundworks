@@ -2,9 +2,8 @@ version: 2
 updates:
   # CoreKit crates share one Git tag; one pull request moves them together.
   # Dependabot only bumps CoreKit pins written as `tag = "vX.Y.Z"`. It rewrites
-  # only Cargo.lock for a [workspace.dependencies] pin; the private-repo job on
-  # the MacBook (~/.hermes/scripts/corekit-private-land.py) syncs Cargo.toml,
-  # builds, tests and merges (no required checks on GitHub Free).
+  # only Cargo.lock for a [workspace.dependencies] pin, so the maintainer moves
+  # the tag in Cargo.toml along with it, then builds, tests and merges.
   - package-ecosystem: "cargo"
     directory: "/"
     schedule:

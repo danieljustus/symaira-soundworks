@@ -1,8 +1,9 @@
 # macOS
 .DS_Store
 
-# Rust (build output lives outside the repo, see Makefile)
+# Build output (see Makefile)
 /target
+/build/
 
 # Swift packages and Xcode (the project is generated from apple/project.yml)
 .build/
@@ -14,6 +15,21 @@ apple/*.xcodeproj/
 *.symsound/
 *.symvoice/
 /out/
+
+# Voices, scripts and audio are your own material, never part of the repository.
+# The one sample script is the demo the tests were rendered from.
+*.symvoice
+*.voice.md
+*.sounds.md
+*.wav
+*.aif
+*.aiff
+*.flac
+*.m4a
+*.m4b
+*.mp3
+*.ogg
+!/examples/demo.voice.md
 
 # Local config and secrets
 .env
