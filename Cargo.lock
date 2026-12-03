@@ -1404,18 +1404,18 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "symaira-core-exit"
 version = "0.0.0"
-source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.27.1#12afa75c07b209ff13943ad0fb148d00f3ebf7cf"
+source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.29.0#a160393211422223199c494e8d219aaf1b4b41d1"
 
 [[package]]
 name = "symaira-core-llm"
 version = "0.0.0"
-source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.27.1#12afa75c07b209ff13943ad0fb148d00f3ebf7cf"
+source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.29.0#a160393211422223199c494e8d219aaf1b4b41d1"
 dependencies = [
  "reqwest",
  "serde",
  "serde_json",
  "symaira-core-exit",
- "symaira-core-secretref",
+ "symaira-core-secretref 0.0.0 (git+https://github.com/danieljustus/symaira-corekit?tag=v0.29.0)",
  "tokio",
  "tokio-util",
  "ureq",
@@ -1425,6 +1425,16 @@ dependencies = [
 name = "symaira-core-secretref"
 version = "0.0.0"
 source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.27.1#12afa75c07b209ff13943ad0fb148d00f3ebf7cf"
+dependencies = [
+ "rustix",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "symaira-core-secretref"
+version = "0.0.0"
+source = "git+https://github.com/danieljustus/symaira-corekit?tag=v0.29.0#a160393211422223199c494e8d219aaf1b4b41d1"
 dependencies = [
  "rustix",
  "serde",
@@ -1463,7 +1473,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "symaira-core-llm",
- "symaira-core-secretref",
+ "symaira-core-secretref 0.0.0 (git+https://github.com/danieljustus/symaira-corekit?tag=v0.27.1)",
  "tempfile",
  "thiserror",
  "toml",
