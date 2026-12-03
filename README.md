@@ -17,7 +17,7 @@ track: every pause and every stressed word can be found, heard and changed.
 - **German first, English second.**
 - **macOS on Apple silicon** for now.
 
-**Status:** early development. Versions are git tags (`v0.2.0`, …) built locally with
+**Status:** early development. Versions are git tags (`v0.3.0`, …) built locally with
 `make install`; there is no signed build or Homebrew package yet.
 
 ## Install
@@ -89,6 +89,7 @@ Am Montagmorgen stand das Projekt bereits auf der Kippe.
 | `{leise, besorgt}` | direction for the delivery, to the end of the paragraph |
 | `**heute**`, `*heute*` | strong and light stress |
 | `[700ms]`, `[1.5s]` | pause |
+| `[laughs]`, `[whispering]` | audio tag in English (German names such as `[lacht]` work too) for voices that perform tags |
 | `# Heading` | chapter, spoken and marked in the file |
 | `***` | scene break |
 | `[music: …]`, `[ambience: …]` | a bed under the speech until the next mark of its kind or `[music: stop]` |
