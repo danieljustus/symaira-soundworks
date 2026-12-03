@@ -17,18 +17,18 @@ symsound-core = { path = "crates/symsound-core", version = "=0.2.0" }
 symaira-core-version = { git = "https://github.com/danieljustus/symaira-corekit", tag = "v0.29.0", version = "=0.0.0" }
 symaira-core-secretref = { git = "https://github.com/danieljustus/symaira-corekit", tag = "v0.29.0", version = "=0.0.0" }
 symaira-core-llm = { git = "https://github.com/danieljustus/symaira-corekit", tag = "v0.29.0", version = "=0.0.0" }
-clap = { version = "=4.6.6", features = ["derive", "env"] }
+clap = { version = "=4.6.10", features = ["derive", "env"] }
 serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.151"
+serde_json = "=1.0.154"
 thiserror = "=2.0.20"
-sha2 = "=0.10.9"
+sha2 = "=0.11.3"
 hex = "=0.4.3"
-toml = "=1.1.5"
-yaml-rust2 = "=0.13.0"
+toml = "=1.2.3"
+yaml-rust2 = "=0.13.2"
 # WAV container only; compressed formats go through afconvert or ffmpeg as separate programs.
 hound = "3.5"
 ureq = { version = "=3.4.1", default-features = false, features = ["rustls", "json"] }
-tempfile = "=3.23.0"
+tempfile = "=3.27.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
