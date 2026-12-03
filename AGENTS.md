@@ -29,6 +29,7 @@ make check         # cargo fmt --check, clippy -D warnings, cargo test
 make engine        # Swift model worker (release)
 make apple-check   # swift test, xcodegen + xcodebuild, texts, interface review
 make install       # symsound and the worker under ~/.local
+make dmg           # signed, notarized disk image: app with symsound and the worker inside
 ```
 
 Builds go through `dev-external` and write outside the repository:
