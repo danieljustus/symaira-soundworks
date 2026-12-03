@@ -976,6 +976,16 @@ mod tests {
     }
 
     #[test]
+    fn the_clip_hash_is_stable_across_hash_library_versions() {
+        // First 16 bytes of SHA-256("voice\0Hallo Welt.\0"), computed with Python's hashlib.
+        // A changed value renames every existing clip.
+        assert_eq!(
+            hash(&["voice", "Hallo Welt."]),
+            "429cbfae1ed2f9b8ab153c9f44643ee4"
+        );
+    }
+
+    #[test]
     fn cover_and_narrator_are_not_part_of_the_clip_hash() {
         let plain = plan("Der Bootsmann blickte hinaus.\n", &Takes::new());
         let with_head = plan(
