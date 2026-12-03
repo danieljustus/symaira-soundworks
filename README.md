@@ -17,14 +17,26 @@ track: every pause and every stressed word can be found, heard and changed.
 - **German first, English second.**
 - **macOS on Apple silicon** for now.
 
-**Status:** early development. Versions are git tags (`v0.3.0`, …) built locally with
-`make install`; there is no signed build or Homebrew package yet.
+**Status:** early development. Versions are git tags (`v0.3.0`, …). A release carries a signed and
+notarized disk image with the app, `symsound` and the model worker; there is no Homebrew package.
 
 ## Install
 
+From a release: open `Symaira-Soundworks-X.Y.Z.dmg` and drag the app into Applications. The app
+brings `symsound` and the model worker. To use the command line in a terminal as well:
+
+```sh
+ln -s "/Applications/Symaira Soundworks.app/Contents/Resources/symsound" ~/.local/bin/symsound
+symsound doctor  # says what is in place and what is missing
+```
+
+FFmpeg is needed for chapter marks, MP3 and M4B (`brew install ffmpeg`).
+
+From source:
+
 ```sh
 make install     # symsound to ~/.local/bin, the model worker to ~/.local/libexec/symsound
-symsound doctor  # says what is in place and what is missing
+symsound doctor
 ```
 
 Needs Rust (see `rust-toolchain.toml`), Xcode and, for chapter marks, MP3 and M4B, FFmpeg.
@@ -294,6 +306,7 @@ Decisions are recorded in [docs/adr](docs/adr), what was looked at before buildi
 make check         # format, clippy, tests of the Rust workspace
 make engine        # the Swift model worker
 make apple-check   # Swift tests, app build, texts, interface review
+make dmg           # app with symsound and the worker inside, signed and notarized disk image
 ```
 
 Build output goes outside the repository (see the `Makefile`). GitHub Actions runs the same
