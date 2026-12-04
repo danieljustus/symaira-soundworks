@@ -4,6 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/danieljustus/symaira-soundworks)](https://github.com/danieljustus/symaira-soundworks/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/danieljustus/symaira-soundworks/badge)](https://scorecard.dev/viewer/?uri=github.com/danieljustus/symaira-soundworks)
+[![Downloads](https://img.shields.io/github/downloads/danieljustus/symaira-soundworks/total)](https://github.com/danieljustus/symaira-soundworks/releases)
 
 ![Symaira Soundworks](docs/assets/social-preview.png)
 
