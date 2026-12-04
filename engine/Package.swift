@@ -1,4 +1,4 @@
-// swift-tools-version: 5.10
+// swift-tools-version: 6.4
 import PackageDescription
 
 // Local model worker for Symaira Soundworks. It keeps the speech model (or the sound model) loaded and
