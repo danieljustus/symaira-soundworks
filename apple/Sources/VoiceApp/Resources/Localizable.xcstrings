@@ -371,6 +371,16 @@
         }
       }
     },
+    "About & Updates": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Über & Updates"
+          }
+        }
+      }
+    },
     "Add Directions, Emphasis and Pauses": {
       "localizations": {
         "de": {
@@ -711,6 +721,36 @@
         }
       }
     },
+    "Check for Updates": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach Updates suchen"
+          }
+        }
+      }
+    },
+    "Check for Updates Automatically": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch nach Updates suchen"
+          }
+        }
+      }
+    },
+    "Checking for updates…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suche nach Updates…"
+          }
+        }
+      }
+    },
     "Checking setup…": {
       "localizations": {
         "de": {
@@ -1001,6 +1041,16 @@
         }
       }
     },
+    "Could not check for updates: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update-Prüfung fehlgeschlagen: %@"
+          }
+        }
+      }
+    },
     "Cover": {
       "localizations": {
         "de": {
@@ -1131,6 +1181,16 @@
         }
       }
     },
+    "Direct downloads verify the published checksum and signature before replacing the app.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direkte Downloads prüfen die veröffentlichte Prüfsumme und Signatur, bevor die App ersetzt wird."
+          }
+        }
+      }
+    },
     "Direction": {
       "localizations": {
         "de": {
@@ -1147,6 +1207,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dokument"
+          }
+        }
+      }
+    },
+    "Downloading and verifying update…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update wird geladen und geprüft…"
           }
         }
       }
@@ -1637,6 +1707,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Einfügen"
+          }
+        }
+      }
+    },
+    "Install Update": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update installieren"
+          }
+        }
+      }
+    },
+    "Installed via Homebrew. Run %@ to update.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Über Homebrew installiert. Zum Aktualisieren %@ ausführen."
           }
         }
       }
@@ -2231,6 +2321,16 @@
         }
       }
     },
+    "Not checked yet.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nicht geprüft."
+          }
+        }
+      }
+    },
     "Not found.": {
       "localizations": {
         "de": {
@@ -2387,6 +2487,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Offen"
+          }
+        }
+      }
+    },
+    "Open Release Page": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Release-Seite öffnen"
           }
         }
       }
@@ -2877,6 +2987,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aufnahme"
+          }
+        }
+      }
+    },
+    "Relaunch": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neu starten"
           }
         }
       }
@@ -3391,6 +3511,16 @@
         }
       }
     },
+    "Skip Version": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version überspringen"
+          }
+        }
+      }
+    },
     "Slightly %@": {
       "localizations": {
         "de": {
@@ -3671,6 +3801,16 @@
         }
       }
     },
+    "Symaira Soundworks is up to date.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symaira Soundworks ist aktuell."
+          }
+        }
+      }
+    },
     "Symaira Soundworks works through the symsound command line tool. Install it with make install, or set its path in Settings.": {
       "localizations": {
         "de": {
@@ -3731,6 +3871,16 @@
         }
       }
     },
+    "The Applications folder is not writable for this account.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Programme-Ordner ist für dieses Konto nicht beschreibbar."
+          }
+        }
+      }
+    },
     "The app does all its work through symsound. Leave the path empty to find it in the app, in ~/.local/bin or through Homebrew.": {
       "localizations": {
         "de": {
@@ -3757,6 +3907,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Die Regler wurden seit Vorschau %d geändert. Erzeuge eine Vorschau, um sie zu hören, oder wähle die Vorschau erneut."
+          }
+        }
+      }
+    },
+    "The downloaded disk image does not match its published checksum.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das geladene Disk-Image stimmt nicht mit der veröffentlichten Prüfsumme überein."
           }
         }
       }
@@ -3817,6 +3977,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Die Vorschau wird zur Referenzaufnahme der Stimme. 5 bis 30 Sekunden Sprache ergeben eine stabile Stimme."
+          }
+        }
+      }
+    },
+    "The release has no valid checksums file, so the download cannot be verified.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Release enthält keine gültige Prüfsummendatei; der Download kann nicht verifiziert werden."
+          }
+        }
+      }
+    },
+    "The release signature could not be verified. Check that cosign is installed or download from GitHub.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Release-Signatur konnte nicht verifiziert werden. Prüfe, ob cosign installiert ist, oder lade direkt von GitHub."
           }
         }
       }
@@ -3897,6 +4077,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dieses Kapitel hat keinen Text."
+          }
+        }
+      }
+    },
+    "This copy cannot update itself. Download the release from GitHub instead.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Kopie kann sich nicht selbst aktualisieren. Lade das Release stattdessen von GitHub."
           }
         }
       }
@@ -4051,6 +4241,26 @@
         }
       }
     },
+    "Update installed. Relaunch to use the new version.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update installiert. Neu starten, um die neue Version zu nutzen."
+          }
+        }
+      }
+    },
+    "Updates": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates"
+          }
+        }
+      }
+    },
     "Use Usual Length": {
       "localizations": {
         "de": {
@@ -4147,6 +4357,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Version"
+          }
+        }
+      }
+    },
+    "Version %@ is available.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %@ ist verfügbar."
+          }
+        }
+      }
+    },
+    "Version %@ was skipped.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %@ wurde übersprungen."
           }
         }
       }

@@ -1,0 +1,244 @@
+import Foundation
+import SymairaUpdateCheck
+import Testing
+
+@testable import VoiceApp
+
+private struct StubHTTPClient: UpdateHTTPClient {
+    let payload: Data
+    let statusCode: Int
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let response = HTTPURLResponse(
+            url: request.url ?? URL(string: "https://api.github.com")!,
+            statusCode: statusCode,
+            httpVersion: nil,
+            headerFields: nil
+        )!
+        return (payload, response)
+    }
+}
+
+private func releaseJSON(tag: String = "v0.4.0") -> Data {
+    Data(
+        """
+        {
+          "tag_name": "\(tag)",
+          "html_url": "https://github.com/danieljustus/symaira-soundworks/releases/tag/\(tag)",
+          "body": "Release notes",
+          "prerelease": false,
+          "draft": false,
+          "assets": [
+            {
+              "name": "Symaira-Soundworks-0.4.0.dmg.sha256",
+              "browser_download_url": "https://github.com/danieljustus/symaira-soundworks/releases/download/\(tag)/Symaira-Soundworks-0.4.0.dmg.sha256",
+              "size": 95
+            },
+            {
+              "name": "Symaira-Soundworks-0.4.0.dmg",
+              "browser_download_url": "https://github.com/danieljustus/symaira-soundworks/releases/download/\(tag)/Symaira-Soundworks-0.4.0.dmg",
+              "size": 20000000
+            },
+            {
+              "name": "checksums.txt",
+              "browser_download_url": "https://github.com/danieljustus/symaira-soundworks/releases/download/\(tag)/checksums.txt",
+              "size": 95
+            }
+          ]
+        }
+        """.utf8)
+}
+
+private func makeChecker(payload: Data = releaseJSON(), statusCode: Int = 200) -> (UpdateChecker, URL) {
+    let cacheDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("symaira-soundworks-update-cache-\(UUID().uuidString)")
+    let checker = UpdateChecker(
+        owner: SoundworksUpdatePolicy.owner,
+        repo: SoundworksUpdatePolicy.repo,
+        client: StubHTTPClient(payload: payload, statusCode: statusCode),
+        cacheTTL: 0,
+        cacheDirectory: cacheDir
+    )
+    return (checker, cacheDir)
+}
+
+@MainActor
+@Test func updateCheckDetectsReleaseAndPersistsSkippedVersion() async throws {
+    let suite = "symaira-soundworks-updates-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    let (checker, cacheDir) = makeChecker()
+    defer { try? FileManager.default.removeItem(at: cacheDir) }
+
+    let env = SoundworksUpdatePolicy.Environment(
+        appURL: URL(fileURLWithPath: "/Applications/Symaira Soundworks.app"),
+        detectInstallMethod: { _ in .directDownload },
+        isCaskManaged: { false }
+    )
+    let model = UpdateModel(
+        defaults: defaults,
+        updateChecker: checker,
+        currentVersion: { "0.3.0" },
+        environment: env
+    )
+
+    await model.checkForUpdates()
+    guard case .available(let release) = model.status else {
+        Issue.record("expected .available, got \(model.status)")
+        return
+    }
+    #expect(release.tagName == "v0.4.0")
+    #expect(model.canSelfUpdate)
+    #expect(!model.isHomebrewInstalled)
+
+    model.skip(release)
+    #expect(defaults.string(forKey: SoundworksUpdatePolicy.skippedTagKey) == "v0.4.0")
+    guard case .skipped(let skipped) = model.status else {
+        Issue.record("expected .skipped, got \(model.status)")
+        return
+    }
+    #expect(skipped.tagName == "v0.4.0")
+
+    // Automatic launch check respects the skipped version.
+    model.autoCheckEnabled = true
+    await model.checkOnLaunchIfEnabled()
+    guard case .skipped(let stillSkipped) = model.status else {
+        Issue.record("expected .skipped on auto check, got \(model.status)")
+        return
+    }
+    #expect(stillSkipped.tagName == "v0.4.0")
+}
+
+@MainActor
+@Test func directDownloadInstallFiltersSidecarsAndRelaunches() async throws {
+    let suite = "symaira-soundworks-updates-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    let (checker, cacheDir) = makeChecker()
+    defer { try? FileManager.default.removeItem(at: cacheDir) }
+
+    let env = SoundworksUpdatePolicy.Environment(
+        appURL: URL(fileURLWithPath: "/Applications/Symaira Soundworks.app"),
+        detectInstallMethod: { _ in .directDownload },
+        isCaskManaged: { false }
+    )
+    final class Box<T>: @unchecked Sendable { var value: T; init(_ v: T) { value = v } }
+    let seenAssets = Box<[String]>([])
+    var relaunchedURL: URL?
+
+    let model = UpdateModel(
+        defaults: defaults,
+        updateChecker: checker,
+        currentVersion: { "0.3.0" },
+        environment: env,
+        installer: { release, _, progress in
+            seenAssets.value = release.assets.map(\.name)
+            progress(50, 100)
+            progress(100, 100)
+            return URL(fileURLWithPath: "/Applications/Symaira Soundworks.app")
+        },
+        relauncher: { url in relaunchedURL = url }
+    )
+
+    await model.checkForUpdates()
+    guard case .available(let release) = model.status else {
+        Issue.record("expected .available")
+        return
+    }
+
+    await model.install(release)
+    #expect(seenAssets.value == ["Symaira-Soundworks-0.4.0.dmg", "checksums.txt"])
+    #expect(model.status == .readyToRelaunch)
+    #expect(model.installError == nil)
+
+    model.relaunch()
+    #expect(relaunchedURL == URL(fileURLWithPath: "/Applications/Symaira Soundworks.app"))
+}
+
+@MainActor
+@Test func homebrewInstallDefersToBrewUpgradeInsteadOfSelfUpdating() async throws {
+    let suite = "symaira-soundworks-updates-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    let (checker, cacheDir) = makeChecker()
+    defer { try? FileManager.default.removeItem(at: cacheDir) }
+
+    let env = SoundworksUpdatePolicy.Environment(
+        appURL: URL(fileURLWithPath: "/Applications/Symaira Soundworks.app"),
+        detectInstallMethod: { _ in .directDownload },
+        isCaskManaged: { true }
+    )
+    final class Flag: @unchecked Sendable { var called = false }
+    let flag = Flag()
+
+    let model = UpdateModel(
+        defaults: defaults,
+        updateChecker: checker,
+        currentVersion: { "0.3.0" },
+        environment: env,
+        installer: { _, _, _ in
+            flag.called = true
+            return URL(fileURLWithPath: "/Applications/Symaira Soundworks.app")
+        }
+    )
+
+    #expect(model.isHomebrewInstalled)
+    #expect(!model.canSelfUpdate)
+
+    await model.checkForUpdates()
+    guard case .available(let release) = model.status else {
+        Issue.record("expected .available")
+        return
+    }
+
+    await model.install(release)
+    #expect(!flag.called)
+    #expect(model.installError?.contains("brew upgrade --cask symaira-soundworks") == true)
+}
+
+@MainActor
+@Test func checksumOrCosignFailureShowsErrorAndDoesNotAdvanceToRelaunch() async throws {
+    let suite = "symaira-soundworks-updates-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    let (checker, cacheDir) = makeChecker()
+    defer { try? FileManager.default.removeItem(at: cacheDir) }
+
+    let env = SoundworksUpdatePolicy.Environment(
+        appURL: URL(fileURLWithPath: "/Applications/Symaira Soundworks.app"),
+        detectInstallMethod: { _ in .directDownload },
+        isCaskManaged: { false }
+    )
+    let model = UpdateModel(
+        defaults: defaults,
+        updateChecker: checker,
+        currentVersion: { "0.3.0" },
+        environment: env,
+        installer: { _, _, _ in
+            throw UpdateApplierError.cosignVerificationFailed("bad signature")
+        }
+    )
+
+    await model.checkForUpdates()
+    guard case .available(let release) = model.status else {
+        Issue.record("expected .available")
+        return
+    }
+
+    await model.install(release)
+    #expect(model.status == .available(release))
+    #expect(model.installError != nil)
+    #expect(model.installedAppURL == nil)
+}
+
+@Test func cosignVerifierUsesVerifyBlobSubcommandAndExpectedAssetNames() {
+    let verifier = SoundworksCosignVerifier()
+    #expect(verifier.artifactFileName(tag: "v0.4.0", suffix: "sig") == "symaira-soundworks_0.4.0_checksums.txt.sig")
+    #expect(verifier.artifactFileName(tag: "v0.4.0", suffix: "pem") == "symaira-soundworks_0.4.0_checksums.txt.pem")
+    let args = verifier.verifyBlobArguments(
+        contentPath: "/tmp/checksums.txt",
+        signaturePath: "/tmp/checksums.txt.sig",
+        certificatePath: "/tmp/checksums.txt.pem"
+    )
+    #expect(args.first == "verify-blob")
+    #expect(args.contains("--certificate"))
+    #expect(args.contains("--signature"))
+    #expect(args.contains("--certificate-oidc-issuer"))
+    #expect(args.last == "/tmp/checksums.txt")
+}

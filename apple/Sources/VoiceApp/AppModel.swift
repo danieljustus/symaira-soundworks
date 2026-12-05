@@ -139,6 +139,7 @@ public final class AppModel {
     @ObservationIgnored private var autosaveTask: Task<Void, Never>?
 
     let player = Player()
+    let updates: UpdateModel
     @ObservationIgnored weak var undoManager: UndoManager?
     @ObservationIgnored private var renderTask: Task<Void, Never>?
     @ObservationIgnored private var started = false
@@ -148,6 +149,7 @@ public final class AppModel {
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        self.updates = UpdateModel(defaults: defaults)
         let stored = defaults.double(forKey: Preference.zoom)
         zoom = Zoom.clamped(stored > 0 ? stored : 140)
     }
@@ -169,6 +171,7 @@ public final class AppModel {
         guard !started else { return }
         started = true
         locateTool()
+        Task { await updates.checkOnLaunchIfEnabled() }
         if let path = defaults.string(forKey: Preference.lastScript), FileManager.default.fileExists(atPath: path) {
             Task { await open(URL(fileURLWithPath: path)) }
         }
