@@ -72,8 +72,9 @@ Er zögerte. {schneller, aufgeregt} Dann rannte er los.
 ```
 
 Free text in the language of the script, in braces. It applies from where it stands to the end
-of the paragraph. Local voices and OpenAI-compatible services take it as an instruction to the
-model; ElevenLabs takes it as an audio tag.
+of the paragraph. Local voices, OpenAI-compatible services and Seed TTS 3.0 take it as an
+instruction to the model; ElevenLabs takes it as an audio tag (known German tag names are mapped
+to their English equivalents).
 
 A cloned voice normally continues its reference recording, which is closest to the original.
 With a direction it clones the timbre only, so that the direction can take effect. That can
@@ -87,7 +88,7 @@ Und zwar *heute*.       light
 ```
 
 Strong stress reaches the voice in the way that works for it: as a request in the instruction
-for VoxCPM2 and OpenAI-compatible services, as capitals for ElevenLabs. Light stress is kept in
+for VoxCPM2, OpenAI-compatible services and Seed TTS 3.0, as capitals for ElevenLabs. Light stress is kept in
 the script and shown in the app, but no current engine speaks it differently; `check` says so.
 
 ### Pause
@@ -163,7 +164,7 @@ the same recording. The list is the one Seed TTS 3.0 documents, 82 tags, with Ge
 | Delivery | until the next tag | `[whispering]` (`flüsternd`), `[slow]` (`langsam`), `[panting]` (`keuchend`) |
 | Vocal sound | once, where it stands | `[laughs]` (`lacht`), `[sighs]` (`seufzt`), `[clears throat]` (`räuspert sich`) |
 
-Voices that understand tags (ElevenLabs v3) get the English name. A tag in neither list is kept
+Voices that understand tags (ElevenLabs v3, Seed TTS 3.0) get the English name. A tag in neither list is kept
 and handed on as written, with a warning, since an engine with a fixed list leaves it out. Voices
 without tags (VoxCPM2, OpenAI-compatible) leave every tag out, with a warning; for the delivery
 of a whole paragraph use a direction in braces.

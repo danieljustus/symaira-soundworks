@@ -217,6 +217,19 @@ pub fn canonical(tag: &str) -> Option<&'static str> {
         })
 }
 
+/// Maps known German tag names inside a comma-separated `{direction}` to their
+/// canonical English names while leaving unrecognized free-text parts as written.
+#[must_use]
+pub fn normalize_direction(style: &str) -> String {
+    style
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(|part| canonical(part).unwrap_or(part))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,6 +241,16 @@ mod tests {
         assert_eq!(canonical("lacht"), Some("laughs"));
         assert_eq!(canonical("Räuspert sich"), Some("clears throat"));
         assert_eq!(canonical("strong French accent"), None);
+    }
+
+    #[test]
+    fn direction_maps_known_german_tags_and_keeps_free_text() {
+        assert_eq!(normalize_direction("flüsternd"), "whispering");
+        assert_eq!(normalize_direction("leise, besorgt"), "quiet, worried");
+        assert_eq!(
+            normalize_direction("leise, mit warmem Unterton"),
+            "quiet, mit warmem Unterton"
+        );
     }
 
     #[test]

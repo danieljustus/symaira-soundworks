@@ -169,6 +169,12 @@ impl Voice {
                     tags: true,
                     emphasis: EmphasisMode::Capitals,
                 },
+                // Seed TTS 3.0 reads inline audio tags and takes free-text instructions.
+                ProviderKind::Seed => Capabilities {
+                    style: true,
+                    tags: true,
+                    emphasis: EmphasisMode::Instruction,
+                },
             },
         }
     }
@@ -246,6 +252,7 @@ pub fn resolve(key: &str, def: &VoiceDef, base: &Path, config: &Config) -> Resul
                 match entry.kind {
                     ProviderKind::Openai => "gpt-4o-mini-tts",
                     ProviderKind::Elevenlabs => "eleven_v3",
+                    ProviderKind::Seed => "dola-seed-tts-3.0",
                 }
                 .to_owned()
             });
@@ -259,6 +266,7 @@ pub fn resolve(key: &str, def: &VoiceDef, base: &Path, config: &Config) -> Resul
             match entry.kind {
                 ProviderKind::Openai => "https://api.openai.com/v1",
                 ProviderKind::Elevenlabs => "https://api.elevenlabs.io/v1",
+                ProviderKind::Seed => "https://voice.ap-southeast-1.bytepluses.com/api/v3",
             }
             .to_owned()
         });

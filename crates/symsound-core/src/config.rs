@@ -45,6 +45,8 @@ pub enum ProviderKind {
     /// Any service that implements `POST /audio/speech` like OpenAI does.
     Openai,
     Elevenlabs,
+    /// BytePlus Seed TTS 3.0 (`POST /api/v3/text-to-speech/{voice_id}/streaming`).
+    Seed,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -220,10 +222,15 @@ model = "gpt-4o-mini-tts"
 [providers.lokal]
 kind = "openai"
 base_url = "http://127.0.0.1:8080/v1"
+
+[providers.seed]
+kind = "seed"
+api_key = "symvault://ai/byteplus"
 "#;
         let config: Config = toml::from_str(text).unwrap();
         assert_eq!(config.defaults.voice.as_deref(), Some("yan"));
         assert_eq!(config.providers["openai"].kind, ProviderKind::Openai);
+        assert_eq!(config.providers["seed"].kind, ProviderKind::Seed);
         assert!(config.providers["lokal"].api_key.is_none());
         assert!(
             toml::from_str::<Config>("[providers.x]\nkind = \"openai\"\nkey = \"abc\"\n").is_err()

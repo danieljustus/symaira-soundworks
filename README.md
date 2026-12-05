@@ -18,8 +18,8 @@ Formerly Symaira Voice (`symvoice`).
 track: every pause and every stressed word can be found, heard and changed.
 
 - **Local first.** Speaking, listening back, alignment and composing run on the Mac. A cloud voice
-  (OpenAI-compatible or ElevenLabs) or a language model is used only where a voice or the
-  configuration names one, with your own key.
+  (OpenAI-compatible, ElevenLabs or BytePlus Seed TTS 3.0) or a language model is used only where
+  a voice or the configuration names one, with your own key.
 - **German first, English second.**
 - **macOS on Apple silicon** for now.
 
@@ -297,8 +297,8 @@ Decisions are recorded in [docs/adr](docs/adr), what was looked at before buildi
   ([docs/research.md](docs/research.md)) and is not guaranteed for every sentence.
 - A direction switches a cloned voice from continuing its reference recording to cloning its
   timbre only, which can sound slightly different (`symsound check` says where).
-- Cloud voices (OpenAI-compatible, ElevenLabs) are written against the published interfaces and
-  tested for the requests they send, not against the services themselves.
+- Cloud voices (OpenAI-compatible, ElevenLabs, Seed TTS 3.0) are written against the published
+  interfaces and tested for the requests they send, not against the services themselves.
 - Descriptions for `sfx` and `music` are read by an English text encoder; German descriptions
   are not understood reliably. No sung lyrics.
 - The -1 dBFS ceiling is a sample peak, not a true peak: oversampled peaks can be higher.
