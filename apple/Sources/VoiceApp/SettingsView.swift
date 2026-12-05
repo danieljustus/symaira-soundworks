@@ -1,9 +1,11 @@
+import AppKit
 import SwiftUI
 import SymairaTheme
+import SymairaUpdateCheck
 import VoiceKit
 
-/// Settings (⌘,): appearance, where the command line tool is, and whether everything it needs
-/// is in place.
+/// Settings (⌘,): appearance, where the command line tool is, whether everything it needs
+/// is in place, and in-app updates.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Preference.appearance) private var appearance: SymairaAppearance = .system
@@ -16,6 +18,7 @@ struct SettingsView: View {
                     SymairaAppearancePicker(selection: $appearance).fixedSize().symairaFormRowControl()
                 }
             }
+            updatesSection
             Section {
                 LabeledContent {
                     TextField(L("Path"), text: $toolPath, prompt: Text(L("Auto-detect")))
@@ -55,6 +58,93 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .symairaControlTier(.workbench)
+    }
+
+    private var updatesSection: some View {
+        let updates = model.updates
+        return Section {
+            LabeledContent(L("Version")) {
+                Text(verbatim: updates.currentVersion)
+                    .symairaText(.body)
+                    .textSelection(.enabled)
+            }
+            Toggle(
+                L("Check for Updates Automatically"),
+                isOn: Binding(get: { updates.autoCheckEnabled }, set: { updates.autoCheckEnabled = $0 })
+            )
+            LabeledContent {
+                updateActions(updates)
+            } label: {
+                Text(L("Updates"))
+                Text(updateStatusText(updates))
+            }
+            if updates.isInstalling {
+                ProgressView(value: updates.installProgress) {
+                    Text(L("Downloading and verifying update…"))
+                }
+            }
+            if updates.isHomebrewInstalled {
+                SymairaNotice(
+                    message: L("Installed via Homebrew. Run %@ to update.", SoundworksUpdatePolicy.brewUpgradeCommand),
+                    tone: .informative
+                )
+            }
+            if let error = updates.installError {
+                SymairaNotice(message: error, tone: .critical)
+            }
+        } header: {
+            Text(L("About & Updates"))
+        } footer: {
+            Text(L("Direct downloads verify the published checksum and signature before replacing the app."))
+        }
+    }
+
+    @ViewBuilder
+    private func updateActions(_ updates: UpdateModel) -> some View {
+        if updates.isInstalling {
+            EmptyView()
+        } else if case .readyToRelaunch = updates.status {
+            Button(L("Relaunch")) { updates.relaunch() }
+                .symairaButtonStyle(.primary)
+        } else if case .available(let release) = updates.status {
+            HStack(spacing: SymairaSpacing.small) {
+                Button(L("Skip Version")) { updates.skip(release) }
+                    .symairaButtonStyle(.secondary)
+                if updates.canSelfUpdate {
+                    Button(L("Install Update")) { Task { await updates.install(release) } }
+                        .symairaButtonStyle(.primary)
+                } else {
+                    Button(L("Open Release Page")) {
+                        NSWorkspace.shared.open(URL(string: release.htmlURL) ?? SoundworksUpdatePolicy.releasePageURL)
+                    }
+                    .symairaButtonStyle(.secondary)
+                }
+            }
+        } else {
+            Button(L("Check for Updates")) { Task { await updates.checkForUpdates() } }
+                .symairaButtonStyle(.secondary)
+                .disabled(updates.isChecking)
+        }
+    }
+
+    private func updateStatusText(_ updates: UpdateModel) -> String {
+        if updates.isChecking { return L("Checking for updates…") }
+        switch updates.status {
+        case .unknown:
+            return L("Not checked yet.")
+        case .upToDate:
+            return L("Symaira Soundworks is up to date.")
+        case .available(let release):
+            return L("Version %@ is available.", SoundworksUpdatePolicy.displayVersion(fromTag: release.tagName))
+        case .skipped(let release):
+            return L("Version %@ was skipped.", SoundworksUpdatePolicy.displayVersion(fromTag: release.tagName))
+        case .installing:
+            return L("Downloading and verifying update…")
+        case .readyToRelaunch:
+            return L("Update installed. Relaunch to use the new version.")
+        case .error(let message):
+            return L("Could not check for updates: %@", message)
+        }
     }
 
     private func label(_ state: String) -> String {

@@ -101,5 +101,5 @@ if [ "$notarize" = 1 ]; then
     xcrun stapler validate "$dmg"
     spctl --assess --type execute --verbose=2 "$app"
 fi
-(cd "$out" && shasum -a 256 "$(basename "$dmg")" > "$(basename "$dmg").sha256")
+(cd "$out" && shasum -a 256 "$(basename "$dmg")" > "$(basename "$dmg").sha256" && cp "$(basename "$dmg").sha256" checksums.txt)
 echo "built $dmg"

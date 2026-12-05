@@ -24,7 +24,11 @@ let package = Package(
         ),
         .target(
             name: "VoiceApp",
-            dependencies: ["VoiceKit", .product(name: "SymairaTheme", package: "symaira-corekit")],
+            dependencies: [
+                "VoiceKit",
+                .product(name: "SymairaTheme", package: "symaira-corekit"),
+                .product(name: "SymairaUpdateCheck", package: "symaira-corekit"),
+            ],
             resources: [.process("Resources")]
         ),
         // The state of the app against a stand-in for the tool: no model, no audio.
