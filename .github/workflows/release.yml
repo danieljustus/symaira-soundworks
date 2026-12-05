@@ -8,11 +8,6 @@ on:
   release:
     types: [published]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Release tag (e.g. v0.4.0)
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -26,17 +21,21 @@ jobs:
       contents: write
       id-token: write
     steps:
-      - name: Resolve release tag and version
+      - name: Resolve and validate release tag
         id: meta
         env:
-          GH_TOKEN: ${{ github.token }}
-          INPUT_TAG: ${{ inputs.tag }}
           EVENT_TAG: ${{ github.event.release.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+          FULL_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          TAG="${INPUT_TAG:-$EVENT_TAG}"
-          if [ -z "$TAG" ]; then
-            echo "::error::Could not determine release tag."
+          TAG="${EVENT_TAG:-$REF_NAME}"
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tag must match vX.Y.Z, got '$TAG'."
+            exit 1
+          fi
+          if [ "$FULL_REF" != "refs/tags/$TAG" ]; then
+            echo "::error::Workflow must run on refs/tags/$TAG (got $FULL_REF) so the OIDC identity matches."
             exit 1
           fi
           VERSION="${TAG#v}"
@@ -50,14 +49,21 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          gh release download "$RELEASE_TAG" \
-            --repo "${{ github.repository }}" \
-            --pattern 'Symaira-Soundworks-*.dmg' \
-            --dir dist
-          if ! ls dist/Symaira-Soundworks-*.dmg >/dev/null 2>&1; then
-            echo "::error::Release $RELEASE_TAG has no Symaira-Soundworks-*.dmg asset."
-            exit 1
-          fi
+          for attempt in 1 2 3 4 5 6; do
+            if gh release download "$RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --pattern 'Symaira-Soundworks-*.dmg' \
+              --dir dist --clobber; then
+              if ls dist/Symaira-Soundworks-*.dmg >/dev/null 2>&1; then
+                break
+              fi
+            fi
+            if [ "$attempt" -eq 6 ]; then
+              echo "::error::Release $RELEASE_TAG has no Symaira-Soundworks-*.dmg asset."
+              exit 1
+            fi
+            sleep 10
+          done
 
       - name: Generate checksums.txt
         run: |
@@ -73,7 +79,6 @@ jobs:
       - name: Sign and verify checksums.txt
         env:
           VERSION: ${{ steps.meta.outputs.version }}
-          TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
           SIG="dist/symaira-soundworks_${VERSION}_checksums.txt.sig"
@@ -85,7 +90,7 @@ jobs:
           cosign verify-blob \
             --certificate "$PEM" \
             --signature "$SIG" \
-            --certificate-identity-regexp "(?i)https://github\.com/${{ github.repository }}/\.github/workflows/release\.yml@refs/tags/v.*" \
+            --certificate-identity-regexp "^(?i)https://github\.com/${{ github.repository }}/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
             dist/checksums.txt
 

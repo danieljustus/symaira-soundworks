@@ -22,13 +22,13 @@ enum SoundworksUpdatePolicy {
         tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
     }
 
-    /// Keeps only the `.dmg` disk image and the checksums manifest so
-    /// `UpdateApplier(os: "soundworks", arch: ".dmg")` cannot accidentally
-    /// match sidecar files such as `*.dmg.sha256`.
+    /// Keeps only `.dmg` disk images and the exact `checksums.txt` manifest so
+    /// `UpdateApplier(os: "soundworks", arch: ".dmg")` never matches sidecar files
+    /// such as `*.dmg.sha256`, `.sig`, or `.pem`.
     static func releaseForApplier(_ release: ReleaseInfo) -> ReleaseInfo {
         let filtered = release.assets.filter { asset in
             let lower = asset.name.lowercased()
-            return lower.hasSuffix(".dmg") || lower == "checksums.txt" || lower.contains("checksums")
+            return lower.hasSuffix(".dmg") || lower == "checksums.txt"
         }
         return ReleaseInfo(
             tagName: release.tagName,
@@ -73,6 +73,11 @@ enum SoundworksUpdatePolicy {
             || url.resolvingSymlinksInPath().pathComponents.contains("Caskroom")
     }
 
+    static func isInApplicationsFolder(_ url: URL, home: String = NSHomeDirectory()) -> Bool {
+        let path = url.standardizedFileURL.path
+        return path.hasPrefix("/Applications/") || path.hasPrefix(home + "/Applications/")
+    }
+
     struct Environment: Sendable {
         var appURL: URL
         var detectInstallMethod: @Sendable (String) -> InstallMethod
@@ -83,8 +88,9 @@ enum SoundworksUpdatePolicy {
                 appURL: bundleURL,
                 detectInstallMethod: { UpdateApplier.detectInstallMethod(at: $0) },
                 isCaskManaged: {
-                    SoundworksUpdatePolicy.hasCaskReceipt()
-                        || SoundworksUpdatePolicy.isInsideCaskroom(bundleURL)
+                    SoundworksUpdatePolicy.isInsideCaskroom(bundleURL)
+                        || (SoundworksUpdatePolicy.isInApplicationsFolder(bundleURL)
+                            && SoundworksUpdatePolicy.hasCaskReceipt())
                 }
             )
         }
@@ -110,8 +116,10 @@ struct SoundworksCosignVerifier: CosignVerifier, Sendable {
     let identityRegexp: String
     private let httpClient: UpdateHTTPClient
     private let searchDirs: [String]
+    private let timeoutSeconds: TimeInterval
 
     static let oidcIssuer = "https://token.actions.githubusercontent.com"
+    static let maxStderrBytes = 64 * 1024
 
     init(
         repo: String = "\(SoundworksUpdatePolicy.owner)/\(SoundworksUpdatePolicy.repo)",
@@ -119,7 +127,8 @@ struct SoundworksCosignVerifier: CosignVerifier, Sendable {
         downloadBaseURL: String = "",
         identityRegexp: String = "",
         httpClient: UpdateHTTPClient = URLSession.shared,
-        searchDirs: [String]? = nil
+        searchDirs: [String]? = nil,
+        timeoutSeconds: TimeInterval = 30
     ) {
         self.repo = repo
         self.binaryName = binaryName
@@ -127,6 +136,7 @@ struct SoundworksCosignVerifier: CosignVerifier, Sendable {
         self.identityRegexp = identityRegexp
         self.httpClient = httpClient
         self.searchDirs = searchDirs ?? Self.defaultSearchDirs()
+        self.timeoutSeconds = timeoutSeconds
     }
 
     static func defaultSearchDirs(
@@ -142,7 +152,7 @@ struct SoundworksCosignVerifier: CosignVerifier, Sendable {
 
     var resolvedIdentityRegexp: String {
         if !identityRegexp.isEmpty { return identityRegexp }
-        return #"(?i)https://github\.com/\#(repo)/\.github/workflows/release\.yml@refs/tags/v.*"#
+        return #"^(?i)https://github\.com/\#(repo)/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$"#
     }
 
     var resolvedDownloadBaseURL: String {
@@ -198,6 +208,9 @@ struct SoundworksCosignVerifier: CosignVerifier, Sendable {
 
         let args = verifyBlobArguments(contentPath: contentPath, signaturePath: sigPath, certificatePath: certPath)
         let result = try await runProcess(executable: cosignURL, arguments: args)
+        if result.timedOut {
+            throw UpdateApplierError.cosignVerificationFailed("cosign verify-blob timed out")
+        }
         guard result.exitCode == 0 else {
             let stderr = String(decoding: result.stderr, as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -223,25 +236,65 @@ struct SoundworksCosignVerifier: CosignVerifier, Sendable {
         return data
     }
 
-    private func runProcess(executable: URL, arguments: [String]) async throws -> (exitCode: Int32, stderr: Data) {
-        try await withCheckedThrowingContinuation { continuation in
+    private func runProcess(
+        executable: URL,
+        arguments: [String]
+    ) async throws -> (exitCode: Int32, stderr: Data, timedOut: Bool) {
+        let timeout = timeoutSeconds
+        return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let process = Process()
                 process.executableURL = executable
                 process.arguments = arguments
+                process.standardOutput = FileHandle.nullDevice
                 let stderrPipe = Pipe()
-                process.standardOutput = Pipe()
                 process.standardError = stderrPipe
+
+                final class State: @unchecked Sendable {
+                    let lock = NSLock()
+                    var timedOut = false
+                }
+                let state = State()
+
+                let timer = DispatchWorkItem {
+                    state.lock.withLock { state.timedOut = true }
+                    if process.isRunning {
+                        process.terminate()
+                        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) {
+                            if process.isRunning {
+                                kill(process.processIdentifier, SIGKILL)
+                            }
+                        }
+                    }
+                }
+
                 do {
                     try process.run()
-                    let stderr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: timer)
+                    let stderr = Self.readBounded(from: stderrPipe.fileHandleForReading, limit: Self.maxStderrBytes)
                     process.waitUntilExit()
-                    continuation.resume(returning: (process.terminationStatus, stderr))
+                    timer.cancel()
+                    let timedOut = state.lock.withLock { state.timedOut }
+                    continuation.resume(returning: (process.terminationStatus, stderr, timedOut))
                 } catch {
+                    timer.cancel()
                     continuation.resume(throwing: error)
                 }
             }
         }
+    }
+
+    private static func readBounded(from handle: FileHandle, limit: Int) -> Data {
+        var collected = Data()
+        while true {
+            guard let chunk = try? handle.read(upToCount: 4096), !chunk.isEmpty else { break }
+            let remaining = limit - collected.count
+            if remaining > 0 {
+                collected.append(chunk.prefix(remaining))
+            }
+        }
+        try? handle.close()
+        return collected
     }
 }
 
@@ -251,7 +304,7 @@ struct SoundworksCosignVerifier: CosignVerifier, Sendable {
 @Observable
 public final class UpdateModel {
     typealias BundleInstaller = @Sendable (ReleaseInfo, String, @escaping UpdateProgressHandler) async throws -> URL
-    typealias AppLauncher = @MainActor (URL) -> Void
+    typealias AppLauncher = @MainActor (URL, @escaping @MainActor (String) -> Void) -> Void
 
     private(set) var status: AppUpdateStatus = .unknown
     private(set) var isChecking = false
@@ -363,8 +416,9 @@ public final class UpdateModel {
             let destination = try await installer(filtered, targetPath) { [weak self] written, total in
                 let fraction = total > 0 ? min(1, max(0, Double(written) / Double(total))) : 0
                 Task { @MainActor [weak self] in
-                    self?.installProgress = fraction
-                    self?.status = .installing(progress: fraction)
+                    guard let self, self.isInstalling else { return }
+                    self.installProgress = fraction
+                    self.status = .installing(progress: fraction)
                 }
             }
             installedAppURL = destination
@@ -383,8 +437,11 @@ public final class UpdateModel {
     }
 
     func relaunch() {
+        installError = nil
         let target = installedAppURL ?? environment.appURL
-        relauncher(target)
+        relauncher(target) { [weak self] errorMessage in
+            self?.installError = errorMessage
+        }
     }
 
     static let liveInstaller: BundleInstaller = { release, targetPath, progress in
@@ -405,13 +462,17 @@ public final class UpdateModel {
     }
 
     @MainActor
-    static let liveRelauncher: AppLauncher = { appURL in
+    static let liveRelauncher: AppLauncher = { appURL, onFailure in
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
         config.activates = true
-        NSWorkspace.shared.openApplication(at: appURL, configuration: config) { _, _ in
+        NSWorkspace.shared.openApplication(at: appURL, configuration: config) { _, error in
             Task { @MainActor in
-                NSApplication.shared.terminate(nil)
+                if let error {
+                    onFailure(error.localizedDescription)
+                } else {
+                    NSApplication.shared.terminate(nil)
+                }
             }
         }
     }

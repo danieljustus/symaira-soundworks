@@ -114,8 +114,10 @@ struct SettingsView: View {
                     Button(L("Install Update")) { Task { await updates.install(release) } }
                         .symairaButtonStyle(.primary)
                 } else {
-                    Button(L("Open Release Page")) { NSWorkspace.shared.open(SoundworksUpdatePolicy.releasePageURL) }
-                        .symairaButtonStyle(.secondary)
+                    Button(L("Open Release Page")) {
+                        NSWorkspace.shared.open(URL(string: release.htmlURL) ?? SoundworksUpdatePolicy.releasePageURL)
+                    }
+                    .symairaButtonStyle(.secondary)
                 }
             }
         } else {

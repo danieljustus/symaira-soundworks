@@ -43,6 +43,16 @@ private func releaseJSON(tag: String = "v0.4.0") -> Data {
               "name": "checksums.txt",
               "browser_download_url": "https://github.com/danieljustus/symaira-soundworks/releases/download/\(tag)/checksums.txt",
               "size": 95
+            },
+            {
+              "name": "symaira-soundworks_0.4.0_checksums.txt.sig",
+              "browser_download_url": "https://github.com/danieljustus/symaira-soundworks/releases/download/\(tag)/symaira-soundworks_0.4.0_checksums.txt.sig",
+              "size": 96
+            },
+            {
+              "name": "symaira-soundworks_0.4.0_checksums.txt.pem",
+              "browser_download_url": "https://github.com/danieljustus/symaira-soundworks/releases/download/\(tag)/symaira-soundworks_0.4.0_checksums.txt.pem",
+              "size": 1024
             }
           ]
         }
@@ -135,7 +145,7 @@ private func makeChecker(payload: Data = releaseJSON(), statusCode: Int = 200) -
             progress(100, 100)
             return URL(fileURLWithPath: "/Applications/Symaira Soundworks.app")
         },
-        relauncher: { url in relaunchedURL = url }
+        relauncher: { url, _ in relaunchedURL = url }
     )
 
     await model.checkForUpdates()
@@ -145,12 +155,38 @@ private func makeChecker(payload: Data = releaseJSON(), statusCode: Int = 200) -
     }
 
     await model.install(release)
+    // Late main-actor progress callbacks must not overwrite .readyToRelaunch.
+    await Task.yield()
     #expect(seenAssets.value == ["Symaira-Soundworks-0.4.0.dmg", "checksums.txt"])
     #expect(model.status == .readyToRelaunch)
     #expect(model.installError == nil)
 
     model.relaunch()
     #expect(relaunchedURL == URL(fileURLWithPath: "/Applications/Symaira Soundworks.app"))
+}
+
+@MainActor
+@Test func relaunchFailureSurfacesErrorInsteadOfSwallowingIt() async throws {
+    let suite = "symaira-soundworks-updates-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    let (checker, cacheDir) = makeChecker()
+    defer { try? FileManager.default.removeItem(at: cacheDir) }
+
+    let env = SoundworksUpdatePolicy.Environment(
+        appURL: URL(fileURLWithPath: "/Applications/Symaira Soundworks.app"),
+        detectInstallMethod: { _ in .directDownload },
+        isCaskManaged: { false }
+    )
+    let model = UpdateModel(
+        defaults: defaults,
+        updateChecker: checker,
+        currentVersion: { "0.3.0" },
+        environment: env,
+        relauncher: { _, onFailure in onFailure("could not open app") }
+    )
+
+    model.relaunch()
+    #expect(model.installError == "could not open app")
 }
 
 @MainActor
