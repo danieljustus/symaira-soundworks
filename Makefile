@@ -46,11 +46,13 @@ GUI_REVIEW := $(APPLE_BUILDS)/SourcePackages/checkouts/symaira-corekit/swift/scr
 apple-test:
 	$(DEV) swift test --package-path apple --scratch-path $(APPLE_BUILDS)/.build
 
+XCODEBUILD_FLAGS ?=
+
 apple-build:
 	cd apple && xcodegen generate --quiet
 	$(DEV) xcodebuild -project apple/SymairaSoundworks.xcodeproj -scheme SymairaSoundworks -configuration Debug \
 		-derivedDataPath $(APPLE_BUILDS)/DerivedData -clonedSourcePackagesDirPath $(APPLE_BUILDS)/SourcePackages \
-		-quiet build
+		$(XCODEBUILD_FLAGS) -quiet build
 
 apple-check: apple-test apple-build
 	python3 -I scripts/check-strings.py

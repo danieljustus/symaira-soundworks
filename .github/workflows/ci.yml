@@ -1,7 +1,7 @@
 name: CI
 
-# The Rust command line and its core library. The Swift model worker and the app are checked
-# locally (`make engine`, `make apple-check`).
+# The Rust command line and its core library on Linux, plus the Swift model worker
+# (`make engine`) and macOS app checks (`make apple-check`) on Apple silicon.
 
 on:
   push:
@@ -35,3 +35,34 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+
+  macos:
+    name: macos (engine, apple-check)
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select newest stable Xcode
+        run: |
+          XCODE=$(find /Applications -maxdepth 1 -name 'Xcode_[0-9]*.app' ! -iname '*beta*' | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XCODE/Contents/Developer" xcodebuild -version
+          DEVELOPER_DIR="$XCODE/Contents/Developer" swift --version
+      - name: Ensure Metal toolchain for MLX
+        run: xcrun -f metal >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+      - name: Install XcodeGen
+        run: command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Cache SwiftPM checkouts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/engine/.build/checkouts
+            build/apple/.build/checkouts
+            build/apple/SourcePackages/checkouts
+          key: ${{ runner.os }}-swiftpm-${{ hashFiles('engine/Package.swift', 'engine/Package.resolved', 'apple/Package.swift', 'apple/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-swiftpm-
+      - name: Build model worker
+        run: make DEV= engine
+      - name: Run app checks
+        run: make DEV= XCODEBUILD_FLAGS="CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM=" apple-check

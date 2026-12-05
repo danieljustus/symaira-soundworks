@@ -40,8 +40,8 @@ Decisions are recorded in [docs/adr](docs/adr). The worker protocol is
 
 - One topic per pull request, with tests next to the code. Test fixtures are real output of the
   tool, not written by hand.
-- `make check` must pass. CI runs only the Rust workspace on Linux, so run `make engine` and
-  `make apple-check` yourself when you touch Swift.
+- `make check`, `make engine` and `make apple-check` must pass. GitHub Actions runs the Rust
+  workspace on Linux and the Swift model worker and app checks on macOS for every pull request.
 - Do not commit voices, scripts or rendered audio; `.gitignore` keeps them out. Test material is
   synthetic.
 - Contributions are licensed under the Apache License 2.0, like the rest of the repository.

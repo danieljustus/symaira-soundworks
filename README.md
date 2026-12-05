@@ -316,9 +316,9 @@ make dmg           # app with symsound and the worker inside, signed and notariz
 ```
 
 The app needs [XcodeGen](https://github.com/yonaskolb/XcodeGen) as well. Build output goes to
-`build/`; `make BUILDS=/some/dir …` puts it elsewhere. GitHub Actions runs the same format,
-Clippy and test steps of the Rust workspace on Linux for every push to `main`; the worker and the
-app are checked locally.
+`build/`; `make BUILDS=/some/dir …` puts it elsewhere. GitHub Actions runs the Rust workspace checks
+on Linux and the Swift model worker build and app checks (`make engine`, `make apple-check`) on
+Apple silicon macOS runners for every push to `main` and pull request.
 
 ### Versions
 
