@@ -23,7 +23,7 @@ track: every pause and every stressed word can be found, heard and changed.
 - **German first, English second.**
 - **macOS on Apple silicon** for now.
 
-**Status:** early development. Versions are git tags (`v0.3.0`, …). A release carries a signed and
+**Status:** early development. Versions are git tags (`v0.4.0`, …). A release carries a signed and
 notarized disk image with the app, `symsound` and the model worker; there is no Homebrew package.
 
 ## Install

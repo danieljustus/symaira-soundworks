@@ -3,7 +3,7 @@ members = ["crates/symsound-core", "crates/symsound"]
 resolver = "3"
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
@@ -11,7 +11,7 @@ repository = "https://github.com/danieljustus/symaira-soundworks"
 publish = false
 
 [workspace.dependencies]
-symsound-core = { path = "crates/symsound-core", version = "=0.3.0" }
+symsound-core = { path = "crates/symsound-core", version = "=0.4.0" }
 # Shared Symaira foundations (CoreKit), pinned by release tag so Dependabot can move them
 # (CoreKit ADR 0002, amendment 2026-11-16).
 symaira-core-version = { git = "https://github.com/danieljustus/symaira-corekit", tag = "v0.29.0", version = "=0.0.0" }
