@@ -169,19 +169,26 @@ struct Biquad {
     a: [f64; 2],
 }
 
+/// Running state of one second order filter section.
+#[derive(Clone, Copy, Default)]
+struct BiquadState {
+    x1: f64,
+    x2: f64,
+    y1: f64,
+    y2: f64,
+}
+
 impl Biquad {
-    fn run(self, input: &[f64]) -> Vec<f64> {
-        let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
-        input
-            .iter()
-            .map(|&x| {
-                let y = self.b[0] * x + self.b[1] * x1 + self.b[2] * x2
-                    - self.a[0] * y1
-                    - self.a[1] * y2;
-                (x2, x1, y2, y1) = (x1, x, y1, y);
-                y
-            })
-            .collect()
+    #[inline]
+    fn step(self, state: &mut BiquadState, x: f64) -> f64 {
+        let y = self.b[0] * x + self.b[1] * state.x1 + self.b[2] * state.x2
+            - self.a[0] * state.y1
+            - self.a[1] * state.y2;
+        state.x2 = state.x1;
+        state.x1 = x;
+        state.y2 = state.y1;
+        state.y1 = y;
+        y
     }
 }
 
@@ -221,41 +228,103 @@ fn k_weighting(rate: u32) -> [Biquad; 2] {
     [shelf, high_pass]
 }
 
+/// Streaming BS.1770-4 loudness computation over K-weighted frame energies (`l^2 + r^2`).
+///
+/// For clips at least 400 ms long whose block size is divisible by 4 (all standard rates:
+/// 44.1 kHz, 48 kHz, etc.), every sample is filtered and squared once into 100 ms sub-blocks,
+/// avoiding multi-hundred-megabyte per-sample `Vec<f64>` allocations.
+fn loudness_from_energies(rate: u32, energies: impl Iterator<Item = f64>) -> Option<f64> {
+    let nominal = (f64::from(rate) * 0.4) as usize;
+    let mut blocks: Vec<f64> = Vec::new();
+    if nominal >= 4 && nominal.is_multiple_of(4) {
+        let step = nominal / 4;
+        let mut ring = [0.0_f64; 4];
+        let mut ring_len = 0usize;
+        let mut sub_sum = 0.0_f64;
+        let mut sub_count = 0usize;
+        let mut total_sum = 0.0_f64;
+        let mut total_count = 0usize;
+        for e in energies {
+            total_sum += e;
+            total_count += 1;
+            sub_sum += e;
+            sub_count += 1;
+            if sub_count == step {
+                ring[ring_len % 4] = sub_sum;
+                ring_len += 1;
+                sub_sum = 0.0;
+                sub_count = 0;
+                if ring_len >= 4 {
+                    let sum = ring[0] + ring[1] + ring[2] + ring[3];
+                    blocks.push(sum / nominal as f64);
+                }
+            }
+        }
+        if total_count == 0 {
+            return None;
+        }
+        if blocks.is_empty() {
+            // Shorter than one 400 ms block: measure the whole clip as one block.
+            blocks.push(total_sum / total_count as f64);
+        }
+    } else {
+        let all: Vec<f64> = energies.collect();
+        let frames = all.len();
+        if frames == 0 {
+            return None;
+        }
+        let block = nominal.min(frames);
+        let step = (block / 4).max(1);
+        for start in (0..=frames - block).step_by(step) {
+            let sum: f64 = all[start..start + block].iter().sum();
+            blocks.push(sum / block as f64);
+        }
+    }
+    let lufs = |p: f64| -0.691 + 10.0 * p.log10();
+    let gated_mean = |threshold: f64| -> Option<f64> {
+        let mut sum = 0.0;
+        let mut count = 0usize;
+        for &p in &blocks {
+            if lufs(p) > threshold {
+                sum += p;
+                count += 1;
+            }
+        }
+        (count > 0).then(|| sum / count as f64)
+    };
+    let relative = lufs(gated_mean(-70.0)?) - 10.0;
+    gated_mean(relative.max(-70.0)).map(lufs)
+}
+
 /// Integrated loudness in LUFS after ITU-R BS.1770-4: K weighting, 400 ms blocks with 75 %
 /// overlap, absolute gate at -70 LUFS, relative gate 10 LU below. A clip shorter than one block
 /// is measured as one block. `None` for silence.
 #[must_use]
 pub fn loudness(audio: &Stereo) -> Option<f64> {
     let [shelf, high_pass] = k_weighting(audio.rate);
-    let weighted = |channel: &[f32]| -> Vec<f64> {
-        let input: Vec<f64> = channel.iter().map(|&s| f64::from(s)).collect();
-        high_pass.run(&shelf.run(&input))
-    };
-    let (left, right) = (weighted(&audio.left), weighted(&audio.right));
-    let frames = left.len().min(right.len());
-    if frames == 0 {
-        return None;
-    }
-    let block = ((f64::from(audio.rate) * 0.4) as usize).min(frames);
-    let step = (block / 4).max(1);
-    let power = |start: usize| -> f64 {
-        let sum: f64 = (start..start + block)
-            .map(|i| left[i] * left[i] + right[i] * right[i])
-            .sum();
-        sum / block as f64
-    };
-    let blocks: Vec<f64> = (0..=frames - block).step_by(step).map(power).collect();
-    let lufs = |p: f64| -0.691 + 10.0 * p.log10();
-    let gated_mean = |threshold: f64| -> Option<f64> {
-        let kept: Vec<f64> = blocks
-            .iter()
-            .copied()
-            .filter(|&p| lufs(p) > threshold)
-            .collect();
-        (!kept.is_empty()).then(|| kept.iter().sum::<f64>() / kept.len() as f64)
-    };
-    let relative = lufs(gated_mean(-70.0)?) - 10.0;
-    gated_mean(relative.max(-70.0)).map(lufs)
+    let mut ls = BiquadState::default();
+    let mut lh = BiquadState::default();
+    let mut rs = BiquadState::default();
+    let mut rh = BiquadState::default();
+    let energies = audio.left.iter().zip(&audio.right).map(move |(&l, &r)| {
+        let wl = high_pass.step(&mut lh, shelf.step(&mut ls, f64::from(l)));
+        let wr = high_pass.step(&mut rh, shelf.step(&mut rs, f64::from(r)));
+        wl * wl + wr * wr
+    });
+    loudness_from_energies(audio.rate, energies)
+}
+
+/// Integrated loudness of a mono stream treated as dual-mono stereo, without buffering samples.
+#[must_use]
+pub(crate) fn loudness_mono(rate: u32, samples: impl Iterator<Item = f32>) -> Option<f64> {
+    let [shelf, high_pass] = k_weighting(rate);
+    let mut s = BiquadState::default();
+    let mut h = BiquadState::default();
+    let energies = samples.map(move |sample| {
+        let w = high_pass.step(&mut h, shelf.step(&mut s, f64::from(sample)));
+        2.0 * w * w
+    });
+    loudness_from_energies(rate, energies)
 }
 
 /// Stereo-linked look-ahead peak limiter. One gain per frame is shared by both channels: it is
@@ -587,6 +656,13 @@ mod tests {
         let both = loudness(&sine(44_100, 3.0, 997.0, 1.0, 1.0)).unwrap();
         assert!(both.abs() < 0.05, "{both}");
         assert!(loudness(&sine(48_000, 1.0, 997.0, 0.0, 0.0)).is_none());
+        // Streaming dual-mono matches stereo loudness on both multi-block and sub-block clips.
+        for seconds in [0.1, 2.5] {
+            let stereo = sine(48_000, seconds, 440.0, 0.25, 0.25);
+            let a = loudness(&stereo).unwrap();
+            let b = loudness_mono(48_000, stereo.left.iter().copied()).unwrap();
+            assert!((a - b).abs() < 1e-10, "{seconds}s: {a} vs {b}");
+        }
     }
 
     #[test]

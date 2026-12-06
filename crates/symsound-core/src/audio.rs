@@ -23,6 +23,17 @@ const SILENCE: i16 = 131;
 pub fn read_wav(path: &Path) -> Result<(Vec<i16>, u32)> {
     let mut reader = hound::WavReader::open(path).map_err(|e| Error::audio(path, e.to_string()))?;
     let spec = reader.spec();
+    // Workspace clips are already 16-bit mono PCM: read directly without intermediate float buffers.
+    if spec.channels == 1
+        && spec.bits_per_sample == 16
+        && spec.sample_format == hound::SampleFormat::Int
+    {
+        let mut samples = Vec::with_capacity(reader.len() as usize);
+        for sample in reader.samples::<i16>() {
+            samples.push(sample.map_err(|e| Error::audio(path, e.to_string()))?);
+        }
+        return Ok((samples, spec.sample_rate));
+    }
     let channels = usize::from(spec.channels.max(1));
     let mono: Vec<f32> = match spec.sample_format {
         hound::SampleFormat::Float => {
@@ -218,6 +229,7 @@ pub fn rms(samples: &[i16]) -> f64 {
 pub struct MixWriter {
     path: PathBuf,
     writer: hound::WavWriter<BufWriter<File>>,
+    batch: Vec<i16>,
     peaks: Vec<(i16, i16)>,
     bucket_fill: u32,
     low: i16,
@@ -226,6 +238,8 @@ pub struct MixWriter {
 }
 
 impl MixWriter {
+    const BATCH_LEN: usize = 8192;
+
     /// # Errors
     /// Returns an error when the file cannot be created.
     pub fn create(path: &Path) -> Result<Self> {
@@ -241,6 +255,7 @@ impl MixWriter {
         Ok(Self {
             path: path.to_owned(),
             writer,
+            batch: Vec::with_capacity(Self::BATCH_LEN),
             peaks: Vec::new(),
             bucket_fill: 0,
             low: 0,
@@ -255,10 +270,23 @@ impl MixWriter {
         self.total
     }
 
-    fn sample(&mut self, sample: i16) -> Result<()> {
-        self.writer
-            .write_sample(sample)
+    fn flush_batch(&mut self) -> Result<()> {
+        if self.batch.is_empty() {
+            return Ok(());
+        }
+        let mut direct = self.writer.get_i16_writer(self.batch.len() as u32);
+        for &sample in &self.batch {
+            direct.write_sample(sample);
+        }
+        direct
+            .flush()
             .map_err(|e| Error::audio(&self.path, e.to_string()))?;
+        self.batch.clear();
+        Ok(())
+    }
+
+    #[inline]
+    fn record_peak(&mut self, sample: i16) {
         if self.bucket_fill == 0 {
             self.low = sample;
             self.high = sample;
@@ -272,6 +300,14 @@ impl MixWriter {
             self.bucket_fill = 0;
         }
         self.total += 1;
+    }
+
+    fn sample(&mut self, sample: i16) -> Result<()> {
+        self.batch.push(sample);
+        self.record_peak(sample);
+        if self.batch.len() >= Self::BATCH_LEN {
+            self.flush_batch()?;
+        }
         Ok(())
     }
 
@@ -281,15 +317,16 @@ impl MixWriter {
     /// Returns an error when writing fails.
     pub fn clip(&mut self, samples: &[i16]) -> Result<()> {
         let fade = ((SAMPLE_RATE as usize * 3) / 1000).min(samples.len() / 2);
-        for (i, &sample) in samples.iter().enumerate() {
-            let from_end = samples.len() - 1 - i;
-            let gain = if i < fade {
-                i as f32 / fade as f32
-            } else if from_end < fade {
-                from_end as f32 / fade as f32
-            } else {
-                1.0
-            };
+        let len = samples.len();
+        let mid_end = len - fade;
+        for (i, &sample) in samples[..fade].iter().enumerate() {
+            let gain = i as f32 / fade as f32;
+            self.sample((f32::from(sample) * gain).round() as i16)?;
+        }
+        self.raw(&samples[fade..mid_end])?;
+        for (offset, &sample) in samples[mid_end..].iter().enumerate() {
+            let from_end = fade - 1 - offset;
+            let gain = from_end as f32 / fade as f32;
             self.sample((f32::from(sample) * gain).round() as i16)?;
         }
         Ok(())
@@ -300,12 +337,50 @@ impl MixWriter {
     /// # Errors
     /// Returns an error when writing fails.
     pub fn raw(&mut self, samples: &[i16]) -> Result<()> {
-        samples.iter().try_for_each(|&sample| self.sample(sample))
+        for chunk in samples.chunks(Self::BATCH_LEN) {
+            if self.batch.len() + chunk.len() > Self::BATCH_LEN {
+                self.flush_batch()?;
+            }
+            self.batch.extend_from_slice(chunk);
+            for &sample in chunk {
+                self.record_peak(sample);
+            }
+        }
+        Ok(())
     }
 
     /// # Errors
     /// Returns an error when writing fails.
-    pub fn silence(&mut self, samples: u64) -> Result<()> {
+    pub fn silence(&mut self, mut samples: u64) -> Result<()> {
+        // Fill any open peak bucket first.
+        if self.bucket_fill > 0 && samples > 0 {
+            let take = u64::from(PEAK_BUCKET - self.bucket_fill).min(samples);
+            for _ in 0..take {
+                self.sample(0)?;
+            }
+            samples -= take;
+        }
+        // Full silent buckets: push (0, 0) peaks directly and write zeros in batches.
+        let full_buckets = samples / u64::from(PEAK_BUCKET);
+        if full_buckets > 0 {
+            self.flush_batch()?;
+            self.peaks
+                .resize(self.peaks.len() + full_buckets as usize, (0, 0));
+            let mut zero_samples = full_buckets * u64::from(PEAK_BUCKET);
+            self.total += zero_samples;
+            samples -= zero_samples;
+            while zero_samples > 0 {
+                let chunk = zero_samples.min(Self::BATCH_LEN as u64) as u32;
+                let mut direct = self.writer.get_i16_writer(chunk);
+                for _ in 0..chunk {
+                    direct.write_sample(0);
+                }
+                direct
+                    .flush()
+                    .map_err(|e| Error::audio(&self.path, e.to_string()))?;
+                zero_samples -= u64::from(chunk);
+            }
+        }
         for _ in 0..samples {
             self.sample(0)?;
         }
@@ -317,6 +392,7 @@ impl MixWriter {
     /// # Errors
     /// Returns an error when a file cannot be completed.
     pub fn finish(mut self, peaks_path: &Path) -> Result<u64> {
+        self.flush_batch()?;
         if self.bucket_fill > 0 {
             self.peaks.push((self.low, self.high));
         }

@@ -57,18 +57,13 @@ pub struct Placed {
 pub fn speech_loudness(mix: &Path) -> Result<f64> {
     let mut reader = hound::WavReader::open(mix).map_err(|e| Error::audio(mix, e.to_string()))?;
     let limit = SAMPLE_RATE as usize * 300;
-    let mono: Vec<f32> = reader
+    let inv_scale = 1.0 / f32::from(i16::MAX);
+    let samples = reader
         .samples::<i16>()
         .take(limit)
         .filter_map(std::result::Result::ok)
-        .map(|s| f32::from(s) / f32::from(i16::MAX))
-        .collect();
-    let audio = Stereo {
-        rate: SAMPLE_RATE,
-        right: mono.clone(),
-        left: mono,
-    };
-    Ok(sound::loudness(&audio).unwrap_or(FALLBACK_SPEECH_LUFS))
+        .map(|s| f32::from(s) * inv_scale);
+    Ok(sound::loudness_mono(SAMPLE_RATE, samples).unwrap_or(FALLBACK_SPEECH_LUFS))
 }
 
 /// How far down a bed is at `t`: 1 under speech, 0 well away from it, linear in between.
@@ -116,16 +111,29 @@ pub fn mixdown(
     let duck = 10_f64.powf(DUCK_DB / 20.0);
     let mut from = 0;
     let scale = f32::from(i16::MAX);
+    let inv_scale = 1.0 / scale;
     let mut limiter = sound::Limiter::new(SAMPLE_RATE);
-    let mut write = |left: f32, right: f32| -> std::result::Result<(), hound::Error> {
-        for value in [left, right] {
-            writer.write_sample((value.clamp(-1.0, 1.0) * scale).round() as i16)?;
+    const CHUNK: usize = 8192;
+    let mut batch: Vec<i16> = Vec::with_capacity(CHUNK);
+    let flush_batch = |writer: &mut hound::WavWriter<std::io::BufWriter<std::fs::File>>,
+                       batch: &mut Vec<i16>|
+     -> Result<()> {
+        if batch.is_empty() {
+            return Ok(());
         }
+        let mut direct = writer.get_i16_writer(batch.len() as u32);
+        for &sample in batch.iter() {
+            direct.write_sample(sample);
+        }
+        direct
+            .flush()
+            .map_err(|e| Error::audio(out, e.to_string()))?;
+        batch.clear();
         Ok(())
     };
     for (t, sample) in reader.samples::<i16>().enumerate() {
         let t = t as u64;
-        let voice = f32::from(sample.map_err(|e| Error::audio(speech, e.to_string()))?) / scale;
+        let voice = f32::from(sample.map_err(|e| Error::audio(speech, e.to_string()))?) * inv_scale;
         let (mut left, mut right) = (voice, voice);
         let mut amount = None;
         for sound in placed.iter().filter(|p| p.start <= t && t < p.end) {
@@ -150,12 +158,21 @@ pub fn mixdown(
             right += sound.audio.right[index] * gain;
         }
         if let Some((left, right)) = limiter.push(left, right) {
-            write(left, right).map_err(|e| Error::audio(out, e.to_string()))?;
+            batch.push((left.clamp(-1.0, 1.0) * scale).round() as i16);
+            batch.push((right.clamp(-1.0, 1.0) * scale).round() as i16);
+            if batch.len() >= CHUNK {
+                flush_batch(&mut writer, &mut batch)?;
+            }
         }
     }
     while let Some((left, right)) = limiter.finish() {
-        write(left, right).map_err(|e| Error::audio(out, e.to_string()))?;
+        batch.push((left.clamp(-1.0, 1.0) * scale).round() as i16);
+        batch.push((right.clamp(-1.0, 1.0) * scale).round() as i16);
+        if batch.len() >= CHUNK {
+            flush_batch(&mut writer, &mut batch)?;
+        }
     }
+    flush_batch(&mut writer, &mut batch)?;
     writer
         .finalize()
         .map_err(|e| Error::audio(out, e.to_string()))?;
