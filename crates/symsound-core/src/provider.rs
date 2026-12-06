@@ -19,6 +19,7 @@ const MAX_BODY: u64 = 400 * 1024 * 1024;
 pub fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(600)))
+        .max_redirects(0)
         .http_status_as_error(false)
         .build()
         .into()
@@ -449,5 +450,31 @@ mod tests {
             decode_seed_stream(br#"{"event":"finish","business_code":0,"data":{"audio":null}}"#)
                 .unwrap_err();
         assert!(empty.contains("no audio"));
+    }
+
+    #[test]
+    fn provider_agent_does_not_follow_redirects() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(
+                b"HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:1/steal\r\nContent-Length: 0\r\n\r\n",
+            );
+        });
+        let voice = voice(ProviderKind::Openai, &format!("http://{addr}"));
+        let Backend::Provider(provider) = &voice.backend else {
+            unreachable!()
+        };
+        let err = synth(&agent(), provider, &request(&voice, None))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("HTTP 307"), "{err}");
+        server.join().unwrap();
     }
 }

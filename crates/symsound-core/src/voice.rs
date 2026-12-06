@@ -262,6 +262,18 @@ pub fn resolve(key: &str, def: &VoiceDef, base: &Path, config: &Config) -> Resul
                 "a provider voice needs `voice:` (the voice name or id at the provider)",
             )
         })?;
+        if matches!(entry.kind, ProviderKind::Elevenlabs | ProviderKind::Seed)
+            && (voice.is_empty()
+                || voice == "."
+                || voice == ".."
+                || voice.contains(['/', '\\', '?', '#', '%'])
+                || voice.chars().any(|c| c.is_whitespace() || c.is_control()))
+        {
+            return Err(voice_error(
+                key,
+                "provider voice id must be a single path segment without '/', '?', '#', '%' or whitespace",
+            ));
+        }
         let base_url = entry.base_url.clone().unwrap_or_else(|| {
             match entry.kind {
                 ProviderKind::Openai => "https://api.openai.com/v1",
@@ -600,5 +612,39 @@ mod tests {
                 .to_string()
                 .contains("voice library")
         );
+    }
+
+    #[test]
+    fn provider_voice_id_rejects_url_path_and_query_injection() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config: Config = toml::from_str(
+            "[providers.el]\nkind = \"elevenlabs\"\napi_key = \"EL_KEY\"\n\
+             [providers.seed]\nkind = \"seed\"\napi_key = \"SEED_KEY\"\n",
+        )
+        .unwrap();
+        for (provider, bad_id) in [
+            ("el", "../../v1/user"),
+            ("el", "voice?extra=1"),
+            ("el", "voice#frag"),
+            ("seed", "voice/streaming"),
+            ("seed", "voice%2fother"),
+            ("seed", ".."),
+        ] {
+            let def = VoiceDef {
+                provider: Some(provider.into()),
+                voice: Some(bad_id.into()),
+                ..VoiceDef::default()
+            };
+            assert!(
+                resolve("x", &def, tmp.path(), &config).is_err(),
+                "{provider} accepted dangerous voice id '{bad_id}'"
+            );
+        }
+        let ok = VoiceDef {
+            provider: Some("el".into()),
+            voice: Some("21m00Tcm4TlvDq8ikWAM".into()),
+            ..VoiceDef::default()
+        };
+        assert!(resolve("x", &ok, tmp.path(), &config).is_ok());
     }
 }
