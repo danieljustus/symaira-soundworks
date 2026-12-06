@@ -36,19 +36,30 @@ struct SettingsView: View {
                 Text(L("The app does all its work through symsound. Leave the path empty to find it in the app, in ~/.local/bin or through Homebrew."))
             }
             Section {
-                if let doctor = model.doctor {
-                    ForEach(Array(doctor.findings.enumerated()), id: \.offset) { _, finding in
-                        LabeledContent {
-                            SymairaStatusLabel(label(finding.state), tone: tone(finding.state))
-                        } label: {
-                            Text(finding.name)
-                            Text(finding.hint.map { "\(finding.detail)\n\($0)" } ?? finding.detail)
-                        }
-                    }
-                } else if model.client == nil {
+                if model.client == nil {
                     SymairaNotice(message: L("The symsound command line tool was not found. Set its path in Settings."), tone: .critical)
                 } else {
-                    ProgressView(L("Checking setup…"))
+                    switch model.doctorState {
+                    case .loaded(let doctor):
+                        ForEach(Array(doctor.findings.enumerated()), id: \.offset) { _, finding in
+                            LabeledContent {
+                                SymairaStatusLabel(label(finding.state), tone: tone(finding.state))
+                            } label: {
+                                Text(finding.name)
+                                Text(finding.hint.map { "\(finding.detail)\n\($0)" } ?? finding.detail)
+                            }
+                        }
+                    case .failed(let message):
+                        SymairaNotice(message: message, tone: .critical)
+                    case .idle, .loading:
+                        ProgressView(L("Checking setup…"))
+                    }
+                    HStack {
+                        Spacer()
+                        Button(L("Check Again")) { Task { await model.refreshDoctor() } }
+                            .symairaButtonStyle(.secondary)
+                            .disabled(isCheckingDoctor)
+                    }
                 }
             } header: {
                 Text(L("Setup"))
@@ -145,6 +156,10 @@ struct SettingsView: View {
         case .error(let message):
             return L("Could not check for updates: %@", message)
         }
+    }
+
+    private var isCheckingDoctor: Bool {
+        if case .loading = model.doctorState { true } else { false }
     }
 
     private func label(_ state: String) -> String {

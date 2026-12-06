@@ -231,6 +231,16 @@
         }
       }
     },
+    "%d sounds not made": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d Klänge noch nicht erzeugt"
+          }
+        }
+      }
+    },
     "%d steps; more is slower.": {
       "localizations": {
         "de": {
@@ -267,6 +277,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 Satz"
+          }
+        }
+      }
+    },
+    "1 sound not made": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Klang noch nicht erzeugt"
           }
         }
       }
@@ -541,16 +561,6 @@
         }
       }
     },
-    "At most 190 seconds. Press Return to apply.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Höchstens 190 Sekunden. Mit Eingabetaste übernehmen."
-          }
-        }
-      }
-    },
     "Audible (ACX)": {
       "localizations": {
         "de": {
@@ -607,6 +617,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "5 Sekunden zurück"
+          }
+        }
+      }
+    },
+    "Between 0.5 and 384 seconds. Press Return to apply.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zwischen 0,5 und 384 Sekunden. Mit Eingabetaste übernehmen."
           }
         }
       }
@@ -717,6 +737,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Charakter"
+          }
+        }
+      }
+    },
+    "Check Again": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut prüfen"
           }
         }
       }
@@ -1301,12 +1331,22 @@
         }
       }
     },
-    "Enter a whole number of milliseconds, e.g. 600.": {
+    "Enter a length between 0.5 and %d seconds.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gib eine ganze Zahl in Millisekunden ein, z. B. 600."
+            "value": "Gib eine Länge zwischen 0,5 und %d Sekunden ein."
+          }
+        }
+      }
+    },
+    "Enter a whole number between 0 and 60000 ms.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib eine ganze Zahl zwischen 0 und 60000 ms ein."
           }
         }
       }
@@ -3111,6 +3151,16 @@
         }
       }
     },
+    "Rendering finished with %d error(s). Check Setup in Settings, then render again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rendern mit %d Fehler(n) beendet. Prüfe die Einrichtung in den Einstellungen und rendere dann erneut."
+          }
+        }
+      }
+    },
     "Rendering…": {
       "localizations": {
         "de": {
@@ -3411,6 +3461,16 @@
         }
       }
     },
+    "Sentences without audio: %d, sounds without audio: %d. Check Setup in Settings, then render again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sätze ohne Audio: %d, Klänge ohne Audio: %d. Prüfe die Einrichtung in den Einstellungen und rendere dann erneut."
+          }
+        }
+      }
+    },
     "Sentences without audio: %d. Check Setup in Settings, then render again.": {
       "localizations": {
         "de": {
@@ -3457,6 +3517,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Einrichtung"
+          }
+        }
+      }
+    },
+    "Setup check failed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einrichtungsprüfung fehlgeschlagen"
           }
         }
       }

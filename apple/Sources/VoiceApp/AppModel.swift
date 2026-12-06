@@ -93,7 +93,11 @@ public final class AppModel {
 
     /// Absent when the command line tool was not found.
     private(set) var client: SymsoundClient?
-    private(set) var doctor: DoctorReport?
+    private(set) var doctorState: SymairaPageLoadState<DoctorReport> = .idle
+
+    var doctor: DoctorReport? {
+        if case .loaded(let report) = doctorState { report } else { nil }
+    }
 
     private(set) var script: URL?
     private(set) var project: SymairaPageLoadState<RenderInfo> = .idle
@@ -181,11 +185,24 @@ public final class AppModel {
     func locateTool() {
         client = SymsoundClient.locate(override: defaults.string(forKey: Preference.toolPath))
             .map { SymsoundClient(executable: $0) }
-        doctor = nil
-        guard let client else { return }
+        doctorState = .idle
+        guard client != nil else { return }
         Task {
-            doctor = try? await client.doctor()
+            await refreshDoctor()
             await loadVoices()
+        }
+    }
+
+    func refreshDoctor() async {
+        guard let client else {
+            doctorState = .failed(missingTool)
+            return
+        }
+        doctorState = .loading
+        do {
+            doctorState = .loaded(try await client.doctor())
+        } catch {
+            doctorState = .failed(describe(error))
         }
     }
 
@@ -632,9 +649,14 @@ public final class AppModel {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("symaira-soundworks-lab-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return try await client.compose(
-            music: layer == .music, looped: layer.isBed, description: description, seconds: seconds, takes: takes,
-            into: folder)
+        do {
+            return try await client.compose(
+                music: layer == .music, looped: layer.isBed, description: description, seconds: seconds, takes: takes,
+                into: folder)
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
     }
 
     func retake(segment: Int) {
@@ -745,13 +767,28 @@ public final class AppModel {
         renderTask = nil
     }
 
-    private static func summary(_ counts: Counts, failures: Int) -> Notice {
-        if let sounds = counts.soundsMissing, sounds > 0, counts.missing == 0 {
-            return Notice(message: L("Sounds without audio: %d. Check Setup in Settings, then render again.", sounds), tone: .warning)
+    static func summary(_ counts: Counts, failures: Int) -> Notice {
+        let missingSounds = counts.soundsMissing ?? 0
+        if counts.missing > 0, missingSounds > 0 {
+            return Notice(
+                message: L(
+                    "Sentences without audio: %d, sounds without audio: %d. Check Setup in Settings, then render again.",
+                    counts.missing, missingSounds),
+                tone: .warning)
         }
-        if counts.missing > 0 || failures > 0 {
+        if missingSounds > 0 {
+            return Notice(
+                message: L("Sounds without audio: %d. Check Setup in Settings, then render again.", missingSounds),
+                tone: .warning)
+        }
+        if counts.missing > 0 {
             return Notice(
                 message: L("Sentences without audio: %d. Check Setup in Settings, then render again.", counts.missing),
+                tone: .warning)
+        }
+        if failures > 0 {
+            return Notice(
+                message: L("Rendering finished with %d error(s). Check Setup in Settings, then render again.", failures),
                 tone: .warning)
         }
         if counts.review + counts.bad > 0 {

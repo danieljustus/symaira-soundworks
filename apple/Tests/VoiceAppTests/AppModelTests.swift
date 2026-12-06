@@ -365,3 +365,99 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
                 message: L("Speakers marked: %@. %d paragraphs with speech stay with the narrator.", "anna, holmes", 1),
                 tone: .neutral))
 }
+
+@MainActor
+@Test func setupCheckFailureIsReportedAndCanBeRetried() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("symaira-soundworks-doctor-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let flag = dir.appendingPathComponent("ok")
+    let tool = dir.appendingPathComponent("symsound")
+    try """
+    #!/bin/bash
+    shift
+    case "$1" in
+      doctor)
+        if [ -f "\(flag.path)" ]; then
+          echo '{"result":"doctor","ok":true,"findings":[{"name":"config","state":"ok","detail":"ok"}]}'
+        else
+          echo 'not-json'
+          exit 1
+        fi ;;
+      voice) echo '{"result":"voices","dir":"x","voices":[]}' ;;
+      *) echo '{"result":"error","error":"unexpected"}'; exit 1 ;;
+    esac
+    """.write(to: tool, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+
+    let defaults = UserDefaults(suiteName: "symaira-soundworks-tests-\(UUID().uuidString)")!
+    defaults.set(tool.path, forKey: Preference.toolPath)
+    let model = AppModel(defaults: defaults)
+    model.start()
+    try await eventually("doctor failure is surfaced instead of hanging") {
+        if case .failed = model.doctorState { true } else { false }
+    }
+    #expect(model.doctor == nil)
+
+    try Data().write(to: flag)
+    await model.refreshDoctor()
+    #expect(model.doctor?.ok == true)
+    #expect(model.doctor?.findings.count == 1)
+}
+
+@MainActor
+@Test func renderSummaryAndSubtitleReportUnmadeSoundsAndErrorsTruthfully() {
+    let both = Counts(segments: 4, ok: 2, review: 0, bad: 0, missing: 2, sounds: 2, soundsMissing: 1)
+    #expect(
+        AppModel.summary(both, failures: 0)
+            == Notice(
+                message: L(
+                    "Sentences without audio: %d, sounds without audio: %d. Check Setup in Settings, then render again.",
+                    2, 1),
+                tone: .warning))
+
+    let onlyFailures = Counts(segments: 4, ok: 4, review: 0, bad: 0, missing: 0, sounds: 1, soundsMissing: 0)
+    #expect(
+        AppModel.summary(onlyFailures, failures: 2)
+            == Notice(
+                message: L("Rendering finished with %d error(s). Check Setup in Settings, then render again.", 2),
+                tone: .warning))
+
+    let project = Project(
+        title: "Test", author: nil, cover: nil, narrator: nil, language: "de", seconds: 12,
+        counts: Counts(segments: 3, ok: 3, review: 0, bad: 0, missing: 0, sounds: 2, soundsMissing: 2),
+        chapters: [
+            ChapterInfo(
+                index: 0, title: "Eins", dir: "chapters/001", samples: 576_000, seconds: 12,
+                counts: Counts(segments: 3, ok: 3, review: 0, bad: 0, missing: 0, sounds: 2, soundsMissing: 2))
+        ],
+        voices: [], warnings: [])
+    #expect(StudioPage.subtitle(for: project).contains(L("%d sounds not made", 2)))
+}
+
+@Test func inspectorValidationEnforcesRealBoundsAndLabCleanupRemovesTempDirs() throws {
+    #expect(PauseValidation.parse("0") == 0)
+    #expect(PauseValidation.parse(" 600 ") == 600)
+    #expect(PauseValidation.parse("60000") == 60_000)
+    #expect(PauseValidation.parse("-1") == nil)
+    #expect(PauseValidation.parse("60001") == nil)
+    #expect(PauseValidation.parse("abc") == nil)
+
+    #expect(SoundLengthValidation.parse("0.5", isBed: false) == 0.5)
+    #expect(SoundLengthValidation.parse("2,5", isBed: false) == 2.5)
+    #expect(SoundLengthValidation.parse("384", isBed: false) == 384)
+    #expect(SoundLengthValidation.parse("385", isBed: false) == nil)
+    #expect(SoundLengthValidation.parse("382", isBed: true) == 382)
+    #expect(SoundLengthValidation.parse("383", isBed: true) == nil)
+    #expect(SoundLengthValidation.parse("0.4", isBed: false) == nil)
+    #expect(SoundLengthValidation.parse("-2", isBed: false) == nil)
+
+    let labDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("symaira-soundworks-lab-test-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: labDir, withIntermediateDirectories: true)
+    let wav = labDir.appendingPathComponent("take-1.wav")
+    try Data([0, 1]).write(to: wav)
+    SoundLengthValidation.removeLabFolders(for: [ComposedTake(path: wav.path, take: 1, seconds: 3)])
+    #expect(!FileManager.default.fileExists(atPath: labDir.path))
+}

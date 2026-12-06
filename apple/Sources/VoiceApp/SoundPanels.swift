@@ -27,6 +27,33 @@ enum SoundText {
     }
 }
 
+/// Valid clip lengths for Stable Audio 3 (beds reserve up to 2 s for loop crossfade).
+enum SoundLengthValidation {
+    static let minSeconds = 0.5
+    static let maxEffectSeconds = 384.0
+    static let maxBedSeconds = 382.0
+
+    static func maxSeconds(isBed: Bool) -> Double {
+        isBed ? maxBedSeconds : maxEffectSeconds
+    }
+
+    static func parse(_ text: String, isBed: Bool) -> Double? {
+        let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        guard let value = Double(normalized), value.isFinite,
+            (minSeconds...maxSeconds(isBed: isBed)).contains(value)
+        else { return nil }
+        return value
+    }
+
+    static func removeLabFolders(for takes: [ComposedTake]) {
+        let folders = Set(takes.map { $0.url.deletingLastPathComponent().standardizedFileURL })
+        for folder in folders {
+            try? FileManager.default.removeItem(at: folder)
+        }
+    }
+}
+
 /// What can be changed about a sound mark. Every control sends one edit to the script.
 struct SoundInspector: View {
     @Environment(AppModel.self) private var model
@@ -91,11 +118,17 @@ struct SoundInspector: View {
                 Button(L("Usual Length")) { model.changeSound(sound.index, SoundChange(seconds: 0)) }
                     .symairaButtonStyle(.secondary)
             }
-            Text(sound.layer.isBed
-                ? L("Length of the loop; the bed repeats until its next mark. Press Return to apply.")
-                : L("At most 190 seconds. Press Return to apply."))
-                .symairaText(.caption)
-                .foregroundStyle(Double(seconds.replacingOccurrences(of: ",", with: ".")) == nil ? SymairaTokens.critical : SymairaTokens.ink3)
+            if SoundLengthValidation.parse(seconds, isBed: sound.layer.isBed) == nil {
+                Text(L("Enter a length between 0.5 and %d seconds.", Int(SoundLengthValidation.maxSeconds(isBed: sound.layer.isBed))))
+                    .symairaText(.caption)
+                    .foregroundStyle(SymairaTokens.critical)
+            } else {
+                Text(sound.layer.isBed
+                    ? L("Length of the loop; the bed repeats until its next mark. Press Return to apply.")
+                    : L("Between 0.5 and 384 seconds. Press Return to apply."))
+                    .symairaText(.caption)
+                    .foregroundStyle(SymairaTokens.ink3)
+            }
 
             SymairaFormDivider()
             SectionLabel(L("Level"))
@@ -135,7 +168,7 @@ struct SoundInspector: View {
         }
 
         SymairaFormDivider()
-        Button(L("Remove Mark")) { model.changeSound(sound.index, SoundChange(remove: true)) }
+        Button(L("Remove Mark"), role: .destructive) { model.changeSound(sound.index, SoundChange(remove: true)) }
             .symairaButtonStyle(.secondary)
     }
 
@@ -147,8 +180,8 @@ struct SoundInspector: View {
     }
 
     private func applySeconds() {
-        guard let value = Double(seconds.replacingOccurrences(of: ",", with: ".")), value > 0 else { return }
-        model.changeSound(sound.index, SoundChange(seconds: min(value, 190)))
+        guard let value = SoundLengthValidation.parse(seconds, isBed: sound.layer.isBed) else { return }
+        model.changeSound(sound.index, SoundChange(seconds: value))
     }
 
     private func play() {
@@ -254,15 +287,16 @@ struct SoundLab: View {
         }
         .symairaControlTier(.page)
         .frame(width: 580, height: 620)
-        .onChange(of: description) { _, _ in takes = [] }
-        .onChange(of: seconds) { _, _ in takes = [] }
+        .onChange(of: description) { _, _ in clearTakes() }
+        .onChange(of: seconds) { _, _ in clearTakes() }
         .onChange(of: layer) { old, new in
-            takes = []
+            clearTakes()
             if old.isBed != new.isBed { seconds = new.isBed ? 30 : 5 }
         }
         .onDisappear {
             task?.cancel()
             player?.stop()
+            clearTakes()
         }
     }
 
@@ -285,13 +319,16 @@ struct SoundLab: View {
         let text = description.trimmingCharacters(in: .whitespacesAndNewlines)
         let (kind, length, versions) = (layer, seconds, count)
         problem = nil
-        takes = []
+        clearTakes()
         making = true
         task = Task {
             defer { making = false }
             do {
                 let made = try await model.compose(layer: kind, description: text, seconds: length, takes: versions)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else {
+                    SoundLengthValidation.removeLabFolders(for: made)
+                    return
+                }
                 takes = made
                 if !made.contains(where: { $0.take == chosen }) { chosen = made.first?.take }
             } catch {
@@ -299,6 +336,13 @@ struct SoundLab: View {
                 problem = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
         }
+    }
+
+    private func clearTakes() {
+        player?.stop()
+        playing = nil
+        SoundLengthValidation.removeLabFolders(for: takes)
+        takes = []
     }
 
     private func toggle(_ take: ComposedTake) {

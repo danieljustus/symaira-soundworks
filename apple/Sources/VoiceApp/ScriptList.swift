@@ -90,7 +90,7 @@ struct ScriptList: View {
                         Button(L("Try Versions…")) { model.soundLab = SoundLabRequest(mark: sound) }
                         Divider()
                     }
-                    Button(L("Remove Mark")) { model.changeSound(sound.index, SoundChange(remove: true)) }
+                    Button(L("Remove Mark"), role: .destructive) { model.changeSound(sound.index, SoundChange(remove: true)) }
                 }
         }
     }

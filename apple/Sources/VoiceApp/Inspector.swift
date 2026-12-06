@@ -248,6 +248,17 @@ private struct WordChip: View {
     }
 }
 
+enum PauseValidation {
+    static let maxMilliseconds = 60_000
+
+    static func parse(_ text: String) -> Int? {
+        guard let ms = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+            (0...maxMilliseconds).contains(ms)
+        else { return nil }
+        return ms
+    }
+}
+
 private struct PauseInspector: View {
     @Environment(AppModel.self) private var model
     let pause: PauseItem
@@ -291,8 +302,8 @@ private struct PauseInspector: View {
                     .symairaText(.caption)
                     .foregroundStyle(SymairaTokens.ink3)
             }
-            if Int(custom) == nil {
-                Text(L("Enter a whole number of milliseconds, e.g. 600."))
+            if PauseValidation.parse(custom) == nil {
+                Text(L("Enter a whole number between 0 and 60000 ms."))
                     .symairaText(.caption)
                     .foregroundStyle(SymairaTokens.critical)
             } else {
@@ -312,8 +323,8 @@ private struct PauseInspector: View {
     }
 
     private func applyCustom() {
-        guard let segment, let ms = Int(custom), ms >= 0 else { return }
-        model.setPause(afterSegment: segment.index, ms: min(ms, 60_000))
+        guard let segment, let ms = PauseValidation.parse(custom) else { return }
+        model.setPause(afterSegment: segment.index, ms: ms)
     }
 }
 

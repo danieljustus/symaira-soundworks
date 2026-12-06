@@ -95,17 +95,24 @@ pub fn run(json: bool) -> CliResult<()> {
     }
 
     let cache = model_cache();
-    for (name, model, needed) in [
-        ("model: voice", "aufklarer/VoxCPM2-MLX-bf16", true),
+    for (name, model, needed, hint) in [
+        (
+            "model: voice",
+            "aufklarer/VoxCPM2-MLX-bf16",
+            true,
+            "`symsound speak` and `symsound render` download it on first use",
+        ),
         (
             "model: listener",
             "aufklarer/Qwen3-ASR-0.6B-MLX-4bit",
             false,
+            "`symsound render` downloads it on first use to check clips",
         ),
         (
             "model: aligner",
             "aufklarer/Qwen3-ForcedAligner-0.6B-4bit",
             false,
+            "`symsound render` downloads it on first use for word positions",
         ),
     ] {
         let dir = cache.join(model);
@@ -116,7 +123,7 @@ pub fn run(json: bool) -> CliResult<()> {
                 name,
                 if needed { "fail" } else { "warn" },
                 format!("{model} is not downloaded"),
-                Some("fetch it once with the speech tools: `speech speak \"Test\" --engine voxcpm2`, `speech transcribe`, `speech align`"),
+                Some(hint),
             ));
         }
     }

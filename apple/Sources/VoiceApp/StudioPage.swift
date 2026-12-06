@@ -99,12 +99,19 @@ struct StudioPage: View {
 
     private var subtitle: String? {
         guard let project = model.info?.project else { return nil }
+        return Self.subtitle(for: project)
+    }
+
+    static func subtitle(for project: Project) -> String {
         var parts = [
             project.chapters.count == 1 ? L("1 chapter") : L("%d chapters", project.chapters.count),
             Clock.text(seconds: project.seconds),
             project.counts.segments == 1 ? L("1 sentence") : L("%d sentences", project.counts.segments),
         ]
         if project.counts.missing > 0 { parts.append(L("%d not rendered", project.counts.missing)) }
+        if let missingSounds = project.counts.soundsMissing, missingSounds > 0 {
+            parts.append(missingSounds == 1 ? L("1 sound not made") : L("%d sounds not made", missingSounds))
+        }
         if project.counts.review + project.counts.bad > 0 {
             parts.append(L("%d to review", project.counts.review + project.counts.bad))
         }

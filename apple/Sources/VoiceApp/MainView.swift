@@ -85,7 +85,13 @@ private struct Sidebar: View {
     private var status: (text: String, tone: SymairaTone) {
         guard model.client != nil else { return (L("Tool not found"), .critical) }
         if model.isRendering { return (L("Rendering…"), .neutral) }
-        guard let doctor = model.doctor else { return (L("Checking setup…"), .neutral) }
-        return doctor.ok ? (L("Ready"), .positive) : (L("Setup incomplete"), .warning)
+        switch model.doctorState {
+        case .idle, .loading:
+            return (L("Checking setup…"), .neutral)
+        case .loaded(let doctor):
+            return doctor.ok ? (L("Ready"), .positive) : (L("Setup incomplete"), .warning)
+        case .failed:
+            return (L("Setup check failed"), .critical)
+        }
     }
 }
