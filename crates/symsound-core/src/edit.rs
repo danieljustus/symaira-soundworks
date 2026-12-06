@@ -191,7 +191,7 @@ pub fn set_style(
     let segment = segment(plan, segment_index)?;
     let para = paragraph(script, segment.span)?;
     let style = style.map(str::trim).filter(|s| !s.is_empty());
-    if style.is_some_and(|s| s.contains(['{', '}', '\n'])) {
+    if style.is_some_and(|s| s.contains(['{', '}', '\n', '\r'])) {
         return Err(edit_error(
             "a direction cannot contain braces or line breaks",
         ));
@@ -206,8 +206,19 @@ pub fn set_style(
                 .all(|c| c == ' ' || c == '*' || c == '_')
     });
     if let Some(mark) = own {
+        let inherited = para
+            .marks
+            .iter()
+            .filter(|m| m.span.end <= mark.span.start)
+            .filter_map(|m| match &m.kind {
+                MarkKind::Direction(text) => Some(!text.is_empty()),
+                _ => None,
+            })
+            .next_back()
+            .unwrap_or_else(|| para.speaker.as_ref().is_some_and(|s| s.style.is_some()));
         return Ok(match style {
             Some(style) => splice(source, vec![(mark.span, format!("{{{style}}}"))]),
+            None if inherited => splice(source, vec![(mark.span, "{}".to_owned())]),
             None => {
                 let end = if source[mark.span.end..].starts_with(' ') {
                     mark.span.end + 1
@@ -513,7 +524,7 @@ pub fn set_sound(
     }
     if let Some(description) = &change.description {
         let description = description.trim();
-        if description.is_empty() || description.contains(['[', ']', '{', '}', '\n']) {
+        if description.is_empty() || description.contains(['[', ']', '{', '}', '\n', '\r']) {
             return Err(edit_error(
                 "a description cannot be empty or hold brackets, braces or line breaks",
             ));
@@ -725,6 +736,17 @@ mod tests {
         assert!(edited.contains("@anna {laut}: „Wirklich?“"));
         let edited = set_style(SOURCE, &script, &plan, 5, None).unwrap();
         assert!(edited.contains("\n@anna: „Wirklich?“"));
+        // Clearing a direction that overrides an earlier one in the same paragraph must reset it
+        // with `{}` instead of silently falling back to the earlier direction.
+        let nested = "{leise} Erster Satz. {laut} Zweiter Satz.\n";
+        let (ns, np) = load(nested);
+        let cleared = set_style(nested, &ns, &np, 2, None).unwrap();
+        assert_eq!(cleared, "{leise} Erster Satz. {} Zweiter Satz.\n");
+        let (cs, cp) = load(&cleared);
+        assert_eq!(cp.segments().nth(1).unwrap().style, None);
+        // Clearing an already-reset segment is idempotent and must not remove `{}`.
+        let cleared_again = set_style(&cleared, &cs, &cp, 2, None).unwrap();
+        assert_eq!(cleared_again, cleared);
     }
 
     #[test]

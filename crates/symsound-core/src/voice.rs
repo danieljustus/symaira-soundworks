@@ -389,13 +389,13 @@ pub fn kind(def: &VoiceDef) -> &'static str {
 /// # Errors
 /// Returns an error when the voice does not exist or its file is invalid.
 pub fn load_library_def(name: &str, voices_dir: &Path) -> Result<(VoiceDef, PathBuf)> {
-    check_name(name)?;
-    let dir = voices_dir.join(name);
+    let name = check_name(name)?;
+    let dir = voices_dir.join(&name);
     let path = dir.join("voice.toml");
     let text = std::fs::read_to_string(&path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             voice_error(
-                name,
+                &name,
                 format!(
                     "not in the voice library ({}). List voices with `symsound voice list`.",
                     voices_dir.display()
@@ -405,8 +405,8 @@ pub fn load_library_def(name: &str, voices_dir: &Path) -> Result<(VoiceDef, Path
             Error::io(&path, e)
         }
     })?;
-    let def: VoiceDef =
-        toml::from_str(&text).map_err(|e| voice_error(name, format!("{}: {e}", path.display())))?;
+    let def: VoiceDef = toml::from_str(&text)
+        .map_err(|e| voice_error(&name, format!("{}: {e}", path.display())))?;
     Ok((def, dir))
 }
 
@@ -471,9 +471,10 @@ impl<'a> VoiceBook<'a> {
             let voice = match spec {
                 Some(VoiceSpec::Inline(def)) => resolve(&key, def, &self.script_dir, self.config)?,
                 Some(VoiceSpec::Library(library)) => {
-                    let (def, dir) = load_library_def(library, &self.voices_dir)?;
+                    let canonical = check_name(library)?;
+                    let (def, dir) = load_library_def(&canonical, &self.voices_dir)?;
                     Voice {
-                        library: Some(library.clone()),
+                        library: Some(canonical),
                         ..resolve(&key, &def, &dir, self.config)?
                     }
                 }
@@ -540,6 +541,17 @@ mod tests {
         assert_ne!(
             book.get("erzaehler").unwrap().fingerprint,
             voice.fingerprint
+        );
+
+        // Mixed-case library references resolve to the lowercase directory and canonical name.
+        let (_, dir) = load_library_def("Yan", &voices).unwrap();
+        assert_eq!(dir, voices.join("yan"));
+        let mixed_specs =
+            BTreeMap::from([("erzaehler".to_owned(), VoiceSpec::Library("Yan".to_owned()))]);
+        let mut mixed_book = VoiceBook::new(&mixed_specs, tmp.path(), &voices, &config);
+        assert_eq!(
+            mixed_book.get("erzaehler").unwrap().library.as_deref(),
+            Some("yan")
         );
     }
 

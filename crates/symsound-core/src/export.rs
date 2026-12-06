@@ -535,12 +535,12 @@ pub fn export(
             std::fs::create_dir_all(out).map_err(|e| Error::io(out, e))?;
             let of = project.chapters.len();
             for part in &parts {
-                let name = format!(
-                    "{:02} {}.{}",
-                    part.number,
-                    file_name(&part.title),
-                    options.format.extension()
-                );
+                let slug = file_name(&part.title);
+                let name = if slug.is_empty() {
+                    format!("{:02}.{}", part.number, options.format.extension())
+                } else {
+                    format!("{:02} {slug}.{}", part.number, options.format.extension())
+                };
                 let file = out.join(name);
                 let single = std::slice::from_ref(part);
                 if ffmpeg {
@@ -618,6 +618,53 @@ mod tests {
         );
         assert_eq!(Format::from_extension("M4B"), Some(Format::M4b));
         assert_eq!(Format::from_extension("ogg"), None);
+    }
+
+    #[test]
+    fn split_export_omits_dangling_space_when_chapter_title_sanitizes_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = Workspace::at(&dir.path().join("ws"));
+        let chapter_dir = ws.chapter_dir(0);
+        std::fs::create_dir_all(&chapter_dir).unwrap();
+        let samples = vec![0_i16; 4800];
+        audio::write_wav(&chapter_dir.join("mix.wav"), &samples, SAMPLE_RATE).unwrap();
+        let project = Project {
+            schema: 1,
+            title: None,
+            author: None,
+            cover: None,
+            narrator: None,
+            language: "de".into(),
+            seconds: 0.1,
+            counts: crate::render::Counts {
+                segments: 1,
+                ok: 1,
+                ..Default::default()
+            },
+            chapters: vec![crate::render::ChapterInfo {
+                index: 0,
+                title: "...".into(),
+                dir: "chapters/001".into(),
+                samples: 4800,
+                seconds: 0.1,
+                counts: crate::render::Counts {
+                    segments: 1,
+                    ok: 1,
+                    ..Default::default()
+                },
+                sound_mix: None,
+            }],
+            voices: Vec::new(),
+            warnings: Vec::new(),
+        };
+        let out = dir.path().join("out");
+        let options = ExportOptions {
+            format: Format::Wav,
+            split: true,
+            ..ExportOptions::default()
+        };
+        let exported = export(&project, &ws, &out, &options).unwrap();
+        assert_eq!(exported.files, vec![out.join("01.wav")]);
     }
 
     #[test]
