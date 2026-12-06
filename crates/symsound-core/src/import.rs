@@ -6,10 +6,15 @@
 //! can read and correct before any audio is made.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use crate::audio::run;
 use crate::{Error, Result};
+
+/// Maximum uncompressed size accepted from an EPUB archive or member (64 MiB).
+const MAX_EPUB_BYTES: u64 = 64 * 1024 * 1024;
 
 fn import_error(message: impl Into<String>) -> Error {
     Error::Import(message.into())
@@ -238,11 +243,96 @@ fn tags<'a>(xml: &'a str, name: &'a str) -> impl Iterator<Item = &'a str> {
     })
 }
 
-fn unzip(archive: &Path, member: &str) -> Result<String> {
-    let bytes = run(
-        "/usr/bin/unzip",
-        &["-p".as_ref(), archive.as_os_str(), member.as_ref()],
-    )?;
+/// Prevents a relative file name starting with `-` from being parsed as a CLI option.
+fn safe_cli_path(path: &Path) -> PathBuf {
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Escapes Info-ZIP glob metacharacters so `unzip -p` matches only one literal member.
+fn escape_unzip_pattern(member: &str) -> String {
+    let mut out = String::with_capacity(member.len());
+    for c in member.chars() {
+        match c {
+            '*' | '?' | '[' | ']' => {
+                out.push('[');
+                out.push(c);
+                out.push(']');
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn check_epub_member<'a>(member: &'a str, entries: &HashSet<String>) -> Result<&'a str> {
+    let normalized = member.strip_prefix("./").unwrap_or(member);
+    if normalized.is_empty()
+        || normalized.starts_with(['-', '/'])
+        || normalized.contains('\\')
+        || normalized.chars().any(char::is_control)
+        || Path::new(normalized)
+            .components()
+            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+    {
+        return Err(import_error(format!(
+            "EPUB references an invalid archive member '{member}'"
+        )));
+    }
+    if !entries.contains(normalized) {
+        return Err(import_error(format!(
+            "EPUB member '{normalized}' is missing from the archive"
+        )));
+    }
+    Ok(normalized)
+}
+
+fn unzip(
+    archive: &Path,
+    member: &str,
+    entries: &HashSet<String>,
+    budget: &mut u64,
+) -> Result<String> {
+    let member = check_epub_member(member, entries)?;
+    let pattern = escape_unzip_pattern(member);
+    let mut child = Command::new("/usr/bin/unzip")
+        .args(["-p".as_ref(), archive.as_os_str(), pattern.as_ref()])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| Error::Tool {
+            tool: "/usr/bin/unzip".to_owned(),
+            message: e.to_string(),
+        })?;
+    let limit = (*budget).saturating_add(1);
+    let mut bytes = Vec::new();
+    if let Some(stdout) = child.stdout.take() {
+        stdout
+            .take(limit)
+            .read_to_end(&mut bytes)
+            .map_err(|e| Error::Tool {
+                tool: "/usr/bin/unzip".to_owned(),
+                message: e.to_string(),
+            })?;
+    }
+    if bytes.len() as u64 > *budget {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(import_error(
+            "EPUB exceeds the maximum supported uncompressed size (64 MB)",
+        ));
+    }
+    let output = child.wait_with_output().map_err(|e| Error::Tool {
+        tool: "/usr/bin/unzip".to_owned(),
+        message: e.to_string(),
+    })?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(Error::Tool {
+            tool: "/usr/bin/unzip".to_owned(),
+            message: format!("{} ({})", stderr.trim(), output.status),
+        });
+    }
+    *budget = budget.saturating_sub(bytes.len() as u64);
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -267,11 +357,39 @@ fn percent_decode(text: &str) -> String {
 
 /// Reads an EPUB in reading order. Returns the title and the script text.
 fn epub(path: &Path) -> Result<(Option<String>, String)> {
-    let container = unzip(path, "META-INF/container.xml")?;
+    let archive = safe_cli_path(path);
+    let totals = String::from_utf8_lossy(&run(
+        "/usr/bin/unzip",
+        &["-Zt".as_ref(), archive.as_os_str()],
+    )?)
+    .into_owned();
+    let uncompressed = totals
+        .split(',')
+        .nth(1)
+        .and_then(|part| part.split_whitespace().next())
+        .and_then(|n| n.parse::<u64>().ok())
+        .ok_or_else(|| import_error("cannot read the size of the EPUB archive"))?;
+    if uncompressed > MAX_EPUB_BYTES {
+        return Err(import_error(
+            "EPUB exceeds the maximum supported uncompressed size (64 MB)",
+        ));
+    }
+    let listing = String::from_utf8_lossy(&run(
+        "/usr/bin/unzip",
+        &["-Z1".as_ref(), archive.as_os_str()],
+    )?)
+    .into_owned();
+    let entries: HashSet<String> = listing
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let mut budget = MAX_EPUB_BYTES;
+    let container = unzip(&archive, "META-INF/container.xml", &entries, &mut budget)?;
     let opf_path = tags(&container, "rootfile")
         .find_map(|tag| attribute(tag, "full-path"))
         .ok_or_else(|| import_error("EPUB has no package file"))?;
-    let opf = unzip(path, &opf_path)?;
+    let opf = unzip(&archive, &opf_path, &entries, &mut budget)?;
     let base = opf_path
         .rsplit_once('/')
         .map_or(String::new(), |(dir, _)| format!("{dir}/"));
@@ -297,7 +415,7 @@ fn epub(path: &Path) -> Result<(Option<String>, String)> {
             "{base}{}",
             percent_decode(href.split('#').next().unwrap_or(href))
         );
-        let text = html_to_script(&unzip(path, &member)?);
+        let text = html_to_script(&unzip(&archive, &member, &entries, &mut budget)?);
         if !text.trim().is_empty() {
             parts.push(text);
         }
@@ -515,13 +633,14 @@ pub fn import(path: &Path) -> Result<Imported> {
             )
         }
         "docx" | "doc" | "rtf" | "rtfd" | "odt" | "webarchive" => {
+            let safe = safe_cli_path(path);
             let html = run(
                 "/usr/bin/textutil",
                 &[
                     "-convert".as_ref(),
                     "html".as_ref(),
                     "-stdout".as_ref(),
-                    path.as_os_str(),
+                    safe.as_os_str(),
                 ],
             )?;
             (
@@ -537,12 +656,13 @@ pub fn import(path: &Path) -> Result<Imported> {
             (text, "EPUB read in reading order".to_owned())
         }
         "pdf" => {
+            let safe = safe_cli_path(path);
             let text = run(
                 "pdftotext",
                 &[
                     "-enc".as_ref(),
                     "UTF-8".as_ref(),
-                    path.as_os_str(),
+                    safe.as_os_str(),
                     "-".as_ref(),
                 ],
             )
@@ -701,5 +821,59 @@ mod tests {
             .collect();
         assert_eq!(order, ["c2", "c1"]);
         assert_eq!(percent_decode("a%20b.xhtml"), "a b.xhtml");
+    }
+
+    #[test]
+    fn epub_rejects_wildcards_and_traversal_and_reads_valid_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let make_epub = |name: &str, opf: &str| {
+            let root = dir.path().join(name);
+            std::fs::create_dir_all(root.join("META-INF")).unwrap();
+            std::fs::create_dir_all(root.join("OEBPS")).unwrap();
+            std::fs::write(
+                root.join("META-INF/container.xml"),
+                r#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#,
+            )
+            .unwrap();
+            std::fs::write(root.join("OEBPS/content.opf"), opf).unwrap();
+            std::fs::write(
+                root.join("OEBPS/ch1.xhtml"),
+                "<html><body><h1>Kapitel 1</h1><p>Hallo Welt.</p></body></html>",
+            )
+            .unwrap();
+            let epub_path = dir.path().join(format!("{name}.epub"));
+            let status = std::process::Command::new("/usr/bin/zip")
+                .current_dir(&root)
+                .args(["-q", "-r"])
+                .arg(&epub_path)
+                .args(["META-INF", "OEBPS"])
+                .status()
+                .unwrap();
+            assert!(status.success());
+            epub_path
+        };
+
+        let valid = make_epub(
+            "valid",
+            r#"<package><metadata><dc:title>Buch</dc:title></metadata><manifest><item id="c1" href="ch1.xhtml"/></manifest><spine><itemref idref="c1"/></spine></package>"#,
+        );
+        let imported = import(&valid).unwrap();
+        assert_eq!(imported.title, "Buch");
+        assert!(imported.body.contains("Hallo Welt."));
+
+        let wildcard = make_epub(
+            "wild",
+            r#"<package><metadata><dc:title>Wild</dc:title></metadata><manifest><item id="c1" href="*"/></manifest><spine><itemref idref="c1"/></spine></package>"#,
+        );
+        assert!(import(&wildcard).is_err(), "wildcard href must be rejected");
+
+        let traversal = make_epub(
+            "trav",
+            r#"<package><metadata><dc:title>Trav</dc:title></metadata><manifest><item id="c1" href="../OEBPS/ch1.xhtml"/></manifest><spine><itemref idref="c1"/></spine></package>"#,
+        );
+        assert!(
+            import(&traversal).is_err(),
+            "parent traversal href must be rejected"
+        );
     }
 }

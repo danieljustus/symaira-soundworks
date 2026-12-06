@@ -66,6 +66,45 @@ fn front_value(yaml: &str, key: &str) -> Option<String> {
     })
 }
 
+/// Validates a sound list's `out:` front-matter path: must stay relative to the list folder.
+fn check_out_dir(raw: &str) -> Result<PathBuf> {
+    if raw.is_empty() || raw.contains('\\') || raw.chars().any(char::is_control) {
+        return Err(Error::FrontMatter(format!(
+            "out '{raw}' must be a relative folder inside the list directory"
+        )));
+    }
+    let path = PathBuf::from(raw);
+    if path.is_absolute()
+        || !path.components().all(|c| {
+            matches!(
+                c,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
+    {
+        return Err(Error::FrontMatter(format!(
+            "out '{raw}' must stay inside the list directory (no absolute path or '..')"
+        )));
+    }
+    Ok(path)
+}
+
+/// True when `name` is a single plain file name inside the output folder, never the manifest.
+fn is_plain_output_file(name: &str) -> bool {
+    if name.is_empty()
+        || name == MANIFEST
+        || name.starts_with('.')
+        || name.contains(['/', '\\'])
+        || name.contains("..")
+        || name.chars().any(char::is_control)
+    {
+        return false;
+    }
+    let mut components = Path::new(name).components();
+    matches!(components.next(), Some(std::path::Component::Normal(_)))
+        && components.next().is_none()
+}
+
 /// Reads a list. `kind` is what an entry is when it does not say (`sfx --list`, `music --list`).
 ///
 /// # Errors
@@ -87,7 +126,10 @@ pub fn parse(source: &str, kind: Kind) -> Result<List> {
             "format '{format}' is not wav, m4a or mp3"
         )));
     }
-    let out = front_value(head, "out").map(PathBuf::from);
+    let out = match front_value(head, "out") {
+        Some(v) => Some(check_out_dir(&v)?),
+        None => None,
+    };
     let mut entries: Vec<Entry> = Vec::new();
     let mut warnings = Vec::new();
     let first_line = source[..body].lines().count();
@@ -118,6 +160,8 @@ pub fn parse(source: &str, kind: Kind) -> Result<List> {
             _ => (name, format.clone()),
         };
         if stem.is_empty()
+            || stem.starts_with('.')
+            || stem.contains("..")
             || !stem
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
@@ -477,9 +521,9 @@ pub fn render(
     let stale: Vec<PathBuf> = previous
         .files
         .iter()
-        .filter(|m| !current.contains(m.file.as_str()))
+        .filter(|m| !current.contains(m.file.as_str()) && is_plain_output_file(&m.file))
         .map(|m| out.join(&m.file))
-        .filter(|p| p.is_file())
+        .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|meta| meta.file_type().is_file()))
         .collect();
     let used: BTreeSet<String> = jobs.iter().map(|j| format!("{}.wav", j.key)).collect();
     let mut unused_clips: Vec<PathBuf> = std::fs::read_dir(&store)
@@ -490,6 +534,7 @@ pub fn render(
             p.file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| !used.contains(n))
+                && std::fs::symlink_metadata(p).is_ok_and(|meta| meta.file_type().is_file())
         })
         .collect();
     unused_clips.sort();
@@ -614,5 +659,82 @@ mod tests {
         assert!(!out.join("door-1.wav").exists());
         assert!(out.join("door.wav").is_file());
         assert_eq!(outcome.unused_clips.len(), 2);
+    }
+
+    #[test]
+    fn crafted_list_and_manifest_cannot_escape_output_folder() {
+        // Untrusted front matter `out:` must stay inside the list folder.
+        assert!(parse("---\nout: /tmp/escape\n---\n- a: boom\n", Kind::Sfx).is_err());
+        assert!(parse("---\nout: ../escape\n---\n- a: boom\n", Kind::Sfx).is_err());
+        assert!(parse("---\nout: sub/../../escape\n---\n- a: boom\n", Kind::Sfx).is_err());
+        assert_eq!(
+            parse("---\nout: assets/sfx\n---\n- a: boom\n", Kind::Sfx)
+                .unwrap()
+                .out,
+            Some(PathBuf::from("assets/sfx"))
+        );
+
+        // Hidden dotfiles and dot-segments in entry names are ignored with a warning.
+        let hidden = parse(
+            "- .env: secret\n- ..: parent\n- good: bell {1s}\n",
+            Kind::Sfx,
+        )
+        .unwrap();
+        let names: Vec<&str> = hidden.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["good"]);
+        assert_eq!(hidden.warnings.len(), 2);
+
+        // A tampered manifest.json must never cause --prune to delete files outside `out`.
+        let dir = tempfile::tempdir().unwrap();
+        let victim = dir.path().join("victim.txt");
+        std::fs::write(&victim, "keep me").unwrap();
+        let out = dir.path().join("sounds");
+        std::fs::create_dir_all(&out).unwrap();
+        let tampered = serde_json::json!({
+            "schema": 1,
+            "list": "evil.sounds.md",
+            "files": [
+                {
+                    "name": "rel",
+                    "take": 1,
+                    "file": "../victim.txt",
+                    "kind": "sfx",
+                    "description": "x",
+                    "seconds": 1.0,
+                    "loop": false,
+                    "seed": 1,
+                    "lufs": -16.0,
+                    "peak_dbfs": -1.0,
+                    "key": "k1",
+                    "post": "p1"
+                },
+                {
+                    "name": "abs",
+                    "take": 1,
+                    "file": victim.display().to_string(),
+                    "kind": "sfx",
+                    "description": "y",
+                    "seconds": 1.0,
+                    "loop": false,
+                    "seed": 2,
+                    "lufs": -16.0,
+                    "peak_dbfs": -1.0,
+                    "key": "k2",
+                    "post": "p2"
+                }
+            ]
+        });
+        std::fs::write(out.join(MANIFEST), tampered.to_string()).unwrap();
+
+        let list_path = dir.path().join("ok.sounds.md");
+        let list = parse("- bell: small brass bell {1s}\n", Kind::Sfx).unwrap();
+        let mut maker = Maker { calls: Vec::new() };
+        let outcome = render(&list_path, &list, &out, true, &mut maker, &mut |_| {}).unwrap();
+        assert!(victim.is_file(), "victim outside output folder was deleted");
+        assert!(
+            outcome.stale.is_empty(),
+            "unexpected stale paths: {:?}",
+            outcome.stale
+        );
     }
 }

@@ -193,14 +193,23 @@ pub fn pack(def: &VoiceDef, base: &Path, name: &str, out: &Path, created_by: &st
 /// # Errors
 /// Returns an error when the file is not a voice file this version can read, or was changed.
 pub fn unpack(file: &Path, into: &Path) -> Result<(Manifest, VoiceDef)> {
-    let entries = run("/usr/bin/unzip", &["-Z1".as_ref(), file.as_os_str()])
+    let archive = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+    let entries = run("/usr/bin/unzip", &["-Z1".as_ref(), archive.as_os_str()])
         .map_err(|_| file_error(format!("{} is not a voice file (ZIP)", file.display())))?;
     let entries: Vec<&str> = entries.lines().filter(|l| !l.is_empty()).collect();
+    let mut seen = std::collections::BTreeSet::new();
     for entry in &entries {
-        if entry.contains(['/', '\\']) || entry.starts_with('.') || entry.contains("..") {
+        if entry.contains(['/', '\\'])
+            || entry.starts_with('.')
+            || entry.contains("..")
+            || entry.chars().any(char::is_control)
+        {
             return Err(file_error(format!(
                 "unexpected entry '{entry}': a voice file has no folders"
             )));
+        }
+        if !seen.insert(*entry) {
+            return Err(file_error(format!("duplicate entry '{entry}' in archive")));
         }
     }
     for needed in [MANIFEST, DEFINITION] {
@@ -214,12 +223,19 @@ pub fn unpack(file: &Path, into: &Path) -> Result<(Manifest, VoiceDef)> {
         ));
     }
     // Long listing: a link has an `l` where a file has `-`. Refused before anything unpacks.
-    let listing = run("/usr/bin/unzip", &["-Z".as_ref(), file.as_os_str()])?;
-    if listing.lines().any(|line| line.starts_with('l')) {
+    let listing = run("/usr/bin/unzip", &["-Z".as_ref(), archive.as_os_str()])?;
+    if listing.lines().any(|line| {
+        line.starts_with('l')
+            || line.starts_with('d')
+            || line.starts_with('b')
+            || line.starts_with('c')
+            || line.starts_with('p')
+            || line.starts_with('s')
+    }) {
         return Err(file_error("an entry is a link, not a plain file"));
     }
     // "N files, B bytes uncompressed, …"
-    let totals = run("/usr/bin/unzip", &["-Zt".as_ref(), file.as_os_str()])?;
+    let totals = run("/usr/bin/unzip", &["-Zt".as_ref(), archive.as_os_str()])?;
     let bytes = totals
         .split(',')
         .nth(1)
@@ -238,17 +254,25 @@ pub fn unpack(file: &Path, into: &Path) -> Result<(Manifest, VoiceDef)> {
         &[
             "-qq".as_ref(),
             "-o".as_ref(),
-            file.as_os_str(),
+            archive.as_os_str(),
             "-d".as_ref(),
             into.as_os_str(),
         ],
     )?;
+    let mut unpacked_bytes: u64 = 0;
     for entry in &entries {
         let path = into.join(entry);
         let meta = std::fs::symlink_metadata(&path).map_err(|e| Error::io(&path, e))?;
         if !meta.file_type().is_file() {
             return Err(file_error(format!("'{entry}' is not a plain file")));
         }
+        unpacked_bytes = unpacked_bytes.saturating_add(meta.len());
+    }
+    if unpacked_bytes > MAX_BYTES {
+        return Err(file_error(format!(
+            "unpacks to {} MB; a voice is far smaller",
+            unpacked_bytes / 1_000_000
+        )));
     }
 
     let path = into.join(MANIFEST);
@@ -280,9 +304,10 @@ pub fn unpack(file: &Path, into: &Path) -> Result<(Manifest, VoiceDef)> {
                     "the recording '{reference}' named in voice.toml is not in the file"
                 )));
             }
-            if let Some(expected) = &manifest.reference_sha256
-                && sha256(&into.join(reference))? != *expected
-            {
+            let Some(expected) = &manifest.reference_sha256 else {
+                return Err(file_error("reference_sha256 is missing from symvoice.toml"));
+            };
+            if sha256(&into.join(reference))? != *expected {
                 return Err(file_error(
                     "the recording does not match its checksum; the file was changed or is damaged",
                 ));
@@ -447,5 +472,33 @@ mod tests {
         // Not a ZIP at all.
         std::fs::write(tmp.path().join("plain.symvoice"), "hello").unwrap();
         assert!(unpack(&tmp.path().join("plain.symvoice"), &tmp.path().join("e")).is_err());
+
+        // A local recording without reference_sha256 in symvoice.toml must be refused.
+        let no_hash_dir = tmp.path().join("no_hash");
+        std::fs::create_dir_all(&no_hash_dir).unwrap();
+        std::fs::write(
+            no_hash_dir.join("symvoice.toml"),
+            "format = 1\nname = \"anna\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            no_hash_dir.join("voice.toml"),
+            "ref = \"aufnahme.wav\"\nref_text = \"Hallo.\"\n",
+        )
+        .unwrap();
+        std::fs::write(no_hash_dir.join("aufnahme.wav"), b"RIFF-audio").unwrap();
+        let no_hash = tmp.path().join("no_hash.symvoice");
+        let status = Command::new("/usr/bin/zip")
+            .current_dir(&no_hash_dir)
+            .args(["-q", "-X"])
+            .arg(&no_hash)
+            .args(["symvoice.toml", "voice.toml", "aufnahme.wav"])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let error = unpack(&no_hash, &tmp.path().join("f"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("reference_sha256"), "{error}");
     }
 }
