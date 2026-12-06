@@ -354,16 +354,21 @@ pub fn resolve(key: &str, def: &VoiceDef, base: &Path, config: &Config) -> Resul
     })
 }
 
+/// Whether `name` is a valid voice or speaker identifier (letters, digits, `-` and `_`).
+#[must_use]
+pub(crate) fn is_valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+}
+
 /// Checks a library name and returns it in lower case, the way scripts look it up.
 ///
 /// # Errors
 /// Returns an error when the name has other characters than letters, digits, - and _.
 pub fn check_name(name: &str) -> Result<String> {
-    if name.is_empty()
-        || !name
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
-    {
+    if !is_valid_name(name) {
         return Err(voice_error(
             name,
             "voice names use letters, digits, - and _",

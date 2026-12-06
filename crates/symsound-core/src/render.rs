@@ -125,7 +125,7 @@ impl Workspace {
     }
 }
 
-fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
     }
@@ -605,30 +605,25 @@ fn stored(segment: &Segment, ws: &Workspace) -> Option<ClipMeta> {
     Some(meta)
 }
 
-/// Files in the clip store that the plan does not use: clips of old wordings and
-/// takes, and attempts left behind by a render that was stopped. Undoing an edit
-/// after removing them costs a new synthesis.
-///
-/// # Errors
-/// Returns an error when the clip store cannot be read.
-pub fn unused_clips(plan: &Plan, ws: &Workspace) -> Result<Vec<PathBuf>> {
-    let dir = ws.root().join("clips");
-    let entries = match std::fs::read_dir(&dir) {
+fn unused_in(
+    dir: &Path,
+    used: &std::collections::BTreeSet<&str>,
+    temp_marker: &str,
+) -> Result<Vec<PathBuf>> {
+    let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(Error::io(&dir, e)),
+        Err(e) => return Err(Error::io(dir, e)),
     };
-    let used: std::collections::BTreeSet<&str> = plan.segments().map(|s| s.key.as_str()).collect();
     let mut unused = Vec::new();
     for entry in entries {
-        let path = entry.map_err(|e| Error::io(&dir, e))?.path();
+        let path = entry.map_err(|e| Error::io(dir, e))?.path();
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        // `<key>.wav`, `<key>.json`, `<key>.try<n>.wav`: the key ends at the first dot.
+        // `<key>.wav`, `<key>.json`, `<key>.try<n>.wav`, `<key>.raw.wav`: key ends at first dot.
         let key = name.split('.').next().unwrap_or(name);
-        let attempt = name.contains(".try");
-        if attempt || !used.contains(key) {
+        if name.contains(temp_marker) || !used.contains(key) {
             unused.push(path);
         }
     }
@@ -636,31 +631,24 @@ pub fn unused_clips(plan: &Plan, ws: &Workspace) -> Result<Vec<PathBuf>> {
     Ok(unused)
 }
 
+/// Files in the clip store that the plan does not use: clips of old wordings and
+/// takes, and attempts left behind by a render that was stopped. Undoing an edit
+/// after removing them costs a new synthesis.
+///
+/// # Errors
+/// Returns an error when the clip store cannot be read.
+pub fn unused_clips(plan: &Plan, ws: &Workspace) -> Result<Vec<PathBuf>> {
+    let used = plan.segments().map(|s| s.key.as_str()).collect();
+    unused_in(&ws.root().join("clips"), &used, ".try")
+}
+
 /// Clips in the sound store that the plan does not use.
 ///
 /// # Errors
 /// Returns an error when the store cannot be read.
 pub fn unused_sounds(plan: &Plan, ws: &Workspace) -> Result<Vec<PathBuf>> {
-    let dir = ws.root().join("sounds");
-    let entries = match std::fs::read_dir(&dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(Error::io(&dir, e)),
-    };
-    let used: std::collections::BTreeSet<&str> = plan.cues().map(|c| c.key.as_str()).collect();
-    let mut unused = Vec::new();
-    for entry in entries {
-        let path = entry.map_err(|e| Error::io(&dir, e))?.path();
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        let key = name.split('.').next().unwrap_or(name);
-        if name.contains(".raw") || !used.contains(key) {
-            unused.push(path);
-        }
-    }
-    unused.sort();
-    Ok(unused)
+    let used = plan.cues().map(|c| c.key.as_str()).collect();
+    unused_in(&ws.root().join("sounds"), &used, ".raw")
 }
 
 /// Makes the clip of one sound mark and stores it at the workspace's rate.

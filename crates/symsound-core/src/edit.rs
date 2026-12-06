@@ -287,12 +287,7 @@ pub fn set_speaker(
 ) -> Result<String> {
     let segment = segment(plan, segment_index)?;
     let para = paragraph(script, segment.span)?;
-    if let Some(name) = speaker
-        && (name.is_empty()
-            || !name
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == '_' || c == '-'))
-    {
+    if speaker.is_some_and(|name| !crate::voice::is_valid_name(name)) {
         return Err(edit_error("speaker names use letters, digits, - and _"));
     }
     let style = para.speaker.as_ref().and_then(|s| s.style.clone());
@@ -384,13 +379,9 @@ fn yaml_scalar(value: &str) -> String {
 /// Returns an error when a name is not valid or the speaker has a voice
 /// defined inline in the head, which is edited by hand.
 pub fn set_cast(source: &str, speaker: &str, voice: Option<&str>) -> Result<String> {
-    let valid = |name: &str| {
-        !name.is_empty()
-            && name
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
-    };
-    if !valid(speaker) || voice.is_some_and(|v| !valid(v)) {
+    if !crate::voice::is_valid_name(speaker)
+        || voice.is_some_and(|v| !crate::voice::is_valid_name(v))
+    {
         return Err(edit_error(
             "speaker and voice names use letters, digits, - and _",
         ));

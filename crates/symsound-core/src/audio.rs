@@ -16,30 +16,23 @@ pub const PEAK_BUCKET: u32 = 480;
 /// Below this level a sample counts as silence (about -48 dBFS).
 const SILENCE: i16 = 131;
 
-fn audio_error(path: &Path, message: impl Into<String>) -> Error {
-    Error::Audio {
-        path: path.to_owned(),
-        message: message.into(),
-    }
-}
-
 /// Reads a WAV file as mono 16 bit samples. Returns the samples and the rate.
 ///
 /// # Errors
 /// Returns an error when the file is not a readable WAV file.
 pub fn read_wav(path: &Path) -> Result<(Vec<i16>, u32)> {
-    let mut reader = hound::WavReader::open(path).map_err(|e| audio_error(path, e.to_string()))?;
+    let mut reader = hound::WavReader::open(path).map_err(|e| Error::audio(path, e.to_string()))?;
     let spec = reader.spec();
     let channels = usize::from(spec.channels.max(1));
     let mono: Vec<f32> = match spec.sample_format {
         hound::SampleFormat::Float => {
             let all: std::result::Result<Vec<f32>, _> = reader.samples::<f32>().collect();
-            all.map_err(|e| audio_error(path, e.to_string()))?
+            all.map_err(|e| Error::audio(path, e.to_string()))?
         }
         hound::SampleFormat::Int => {
             let scale = 1.0 / (1_i64 << (spec.bits_per_sample.max(1) - 1)) as f32;
             let all: std::result::Result<Vec<i32>, _> = reader.samples::<i32>().collect();
-            all.map_err(|e| audio_error(path, e.to_string()))?
+            all.map_err(|e| Error::audio(path, e.to_string()))?
                 .into_iter()
                 .map(|s| s as f32 * scale)
                 .collect()
@@ -68,7 +61,7 @@ pub fn write_wav(path: &Path, samples: &[i16], rate: u32) -> Result<()> {
         sample_format: hound::SampleFormat::Int,
     };
     let mut writer =
-        hound::WavWriter::create(&partial, spec).map_err(|e| audio_error(path, e.to_string()))?;
+        hound::WavWriter::create(&partial, spec).map_err(|e| Error::audio(path, e.to_string()))?;
     {
         let mut direct = writer.get_i16_writer(samples.len() as u32);
         for &sample in samples {
@@ -76,15 +69,15 @@ pub fn write_wav(path: &Path, samples: &[i16], rate: u32) -> Result<()> {
         }
         direct
             .flush()
-            .map_err(|e| audio_error(path, e.to_string()))?;
+            .map_err(|e| Error::audio(path, e.to_string()))?;
     }
     writer
         .finalize()
-        .map_err(|e| audio_error(path, e.to_string()))?;
+        .map_err(|e| Error::audio(path, e.to_string()))?;
     std::fs::rename(&partial, path).map_err(|e| Error::io(path, e))
 }
 
-fn partial_path(path: &Path) -> PathBuf {
+pub(crate) fn partial_path(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".partial");
     path.with_file_name(name)
@@ -244,7 +237,7 @@ impl MixWriter {
         };
         let partial = partial_path(path);
         let writer = hound::WavWriter::create(&partial, spec)
-            .map_err(|e| audio_error(path, e.to_string()))?;
+            .map_err(|e| Error::audio(path, e.to_string()))?;
         Ok(Self {
             path: path.to_owned(),
             writer,
@@ -265,7 +258,7 @@ impl MixWriter {
     fn sample(&mut self, sample: i16) -> Result<()> {
         self.writer
             .write_sample(sample)
-            .map_err(|e| audio_error(&self.path, e.to_string()))?;
+            .map_err(|e| Error::audio(&self.path, e.to_string()))?;
         if self.bucket_fill == 0 {
             self.low = sample;
             self.high = sample;
@@ -329,7 +322,7 @@ impl MixWriter {
         }
         self.writer
             .finalize()
-            .map_err(|e| audio_error(&self.path, e.to_string()))?;
+            .map_err(|e| Error::audio(&self.path, e.to_string()))?;
         std::fs::rename(partial_path(&self.path), &self.path)
             .map_err(|e| Error::io(&self.path, e))?;
         write_peaks(peaks_path, &self.peaks)?;

@@ -602,7 +602,7 @@ impl Builder<'_, '_> {
         }
     }
 
-    fn push_segment(&mut self, segment: Segment) {
+    fn push_item(&mut self, item: Item) {
         let pending = self.pending.take();
         let start = self.default_pause(PauseKind::Start, None);
         let chapter = self.chapter();
@@ -615,25 +615,18 @@ impl Builder<'_, '_> {
         } else if let Some(pause) = pending {
             chapter.items.push(Item::Pause(pause));
         }
-        chapter.items.push(Item::Segment(segment));
+        chapter.items.push(item);
+    }
+
+    fn push_segment(&mut self, segment: Segment) {
+        self.push_item(Item::Segment(segment));
     }
 
     /// Places a sound where the script has it: after the pause that was due, so a sound
     /// effect comes between two paragraphs and a bed starts with the next sentence.
     fn push_sound(&mut self, cue: Cue) {
-        let pending = self.pending.take();
-        let start = self.default_pause(PauseKind::Start, None);
         let waits = cue.waits();
-        let chapter = self.chapter();
-        if chapter.items.is_empty() {
-            chapter.items.push(Item::Pause(start));
-            if let Some(pause) = pending.filter(|p| p.kind == PauseKind::Explicit) {
-                chapter.items.push(Item::Pause(pause));
-            }
-        } else if let Some(pause) = pending {
-            chapter.items.push(Item::Pause(pause));
-        }
-        chapter.items.push(Item::Sound(cue));
+        self.push_item(Item::Sound(cue));
         if waits {
             // After the sound the text goes on as after a paragraph.
             let pause = self.default_pause(PauseKind::Paragraph, None);

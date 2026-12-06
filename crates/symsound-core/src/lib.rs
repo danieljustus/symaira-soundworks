@@ -86,6 +86,13 @@ impl Error {
             source,
         }
     }
+
+    pub fn audio(path: impl Into<PathBuf>, message: impl Into<String>) -> Self {
+        Self::Audio {
+            path: path.into(),
+            message: message.into(),
+        }
+    }
 }
 
 /// Milliseconds to samples at [`SAMPLE_RATE`]. Exact: 48 samples per millisecond.

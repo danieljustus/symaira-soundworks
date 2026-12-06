@@ -55,10 +55,7 @@ pub struct Placed {
 /// # Errors
 /// Returns an error when the file cannot be read.
 pub fn speech_loudness(mix: &Path) -> Result<f64> {
-    let mut reader = hound::WavReader::open(mix).map_err(|e| Error::Audio {
-        path: mix.to_owned(),
-        message: e.to_string(),
-    })?;
+    let mut reader = hound::WavReader::open(mix).map_err(|e| Error::audio(mix, e.to_string()))?;
     let limit = SAMPLE_RATE as usize * 300;
     let mono: Vec<f32> = reader
         .samples::<i16>()
@@ -105,21 +102,17 @@ pub fn mixdown(
     speech_spans: &[(u64, u64)],
     placed: &[Placed],
 ) -> Result<()> {
-    let audio_error = |path: &Path, e: hound::Error| Error::Audio {
-        path: path.to_owned(),
-        message: e.to_string(),
-    };
-    let mut reader = hound::WavReader::open(speech).map_err(|e| audio_error(speech, e))?;
-    let mut partial = out.file_name().unwrap_or_default().to_os_string();
-    partial.push(".partial");
-    let partial = out.with_file_name(partial);
+    let mut reader =
+        hound::WavReader::open(speech).map_err(|e| Error::audio(speech, e.to_string()))?;
+    let partial = crate::audio::partial_path(out);
     let spec = hound::WavSpec {
         channels: 2,
         sample_rate: SAMPLE_RATE,
         bits_per_sample: 16,
         sample_format: hound::SampleFormat::Int,
     };
-    let mut writer = hound::WavWriter::create(&partial, spec).map_err(|e| audio_error(out, e))?;
+    let mut writer =
+        hound::WavWriter::create(&partial, spec).map_err(|e| Error::audio(out, e.to_string()))?;
     let duck = 10_f64.powf(DUCK_DB / 20.0);
     let mut from = 0;
     let scale = f32::from(i16::MAX);
@@ -132,7 +125,7 @@ pub fn mixdown(
     };
     for (t, sample) in reader.samples::<i16>().enumerate() {
         let t = t as u64;
-        let voice = f32::from(sample.map_err(|e| audio_error(speech, e))?) / scale;
+        let voice = f32::from(sample.map_err(|e| Error::audio(speech, e.to_string()))?) / scale;
         let (mut left, mut right) = (voice, voice);
         let mut amount = None;
         for sound in placed.iter().filter(|p| p.start <= t && t < p.end) {
@@ -157,13 +150,15 @@ pub fn mixdown(
             right += sound.audio.right[index] * gain;
         }
         if let Some((left, right)) = limiter.push(left, right) {
-            write(left, right).map_err(|e| audio_error(out, e))?;
+            write(left, right).map_err(|e| Error::audio(out, e.to_string()))?;
         }
     }
     while let Some((left, right)) = limiter.finish() {
-        write(left, right).map_err(|e| audio_error(out, e))?;
+        write(left, right).map_err(|e| Error::audio(out, e.to_string()))?;
     }
-    writer.finalize().map_err(|e| audio_error(out, e))?;
+    writer
+        .finalize()
+        .map_err(|e| Error::audio(out, e.to_string()))?;
     std::fs::rename(&partial, out).map_err(|e| Error::io(out, e))
 }
 

@@ -126,10 +126,7 @@ fn channels(parts: &[Part]) -> Result<u16> {
     let mut found = None;
     for part in parts {
         let spec = hound::WavReader::open(&part.mix)
-            .map_err(|e| Error::Audio {
-                path: part.mix.clone(),
-                message: e.to_string(),
-            })?
+            .map_err(|e| Error::audio(&part.mix, e.to_string()))?
             .spec();
         match found {
             None => found = Some(spec.channels),
@@ -403,21 +400,21 @@ fn encode_native(
         bits_per_sample: 16,
         sample_format: hound::SampleFormat::Int,
     };
-    let error = |path: &Path, e: hound::Error| Error::Audio {
-        path: path.to_owned(),
-        message: e.to_string(),
-    };
-    let mut writer = hound::WavWriter::create(&joined, spec).map_err(|e| error(&joined, e))?;
+    let mut writer = hound::WavWriter::create(&joined, spec)
+        .map_err(|e| Error::audio(&joined, e.to_string()))?;
     for part in parts {
         // The chapter mixes carry their own fades and pauses; copy them as they are.
-        let mut reader = hound::WavReader::open(&part.mix).map_err(|e| error(&part.mix, e))?;
+        let mut reader = hound::WavReader::open(&part.mix)
+            .map_err(|e| Error::audio(&part.mix, e.to_string()))?;
         for sample in reader.samples::<i16>() {
             writer
-                .write_sample(sample.map_err(|e| error(&part.mix, e))?)
-                .map_err(|e| error(&joined, e))?;
+                .write_sample(sample.map_err(|e| Error::audio(&part.mix, e.to_string()))?)
+                .map_err(|e| Error::audio(&joined, e.to_string()))?;
         }
     }
-    writer.finalize().map_err(|e| error(&joined, e))?;
+    writer
+        .finalize()
+        .map_err(|e| Error::audio(&joined, e.to_string()))?;
     if options.format == Format::Wav {
         return std::fs::copy(&joined, out)
             .map(|_| ())
@@ -583,9 +580,7 @@ pub fn export(
                     .collect();
                 let document = json!({"version": "1.2.0", "title": title, "chapters": chapters});
                 let path = out.with_extension("chapters.json");
-                let text = serde_json::to_string_pretty(&document)
-                    .map_err(|e| Error::Other(e.to_string()))?;
-                std::fs::write(&path, text + "\n").map_err(|e| Error::io(&path, e))?;
+                crate::render::write_json(&path, &document)?;
                 chapters_json = Some(path);
             }
         }

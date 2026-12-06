@@ -70,32 +70,25 @@ impl Stereo {
     }
 }
 
-fn audio_error(path: &Path, message: impl Into<String>) -> Error {
-    Error::Audio {
-        path: path.to_owned(),
-        message: message.into(),
-    }
-}
-
 /// Reads a WAV file as stereo float samples. A mono file gives the same samples on both sides.
 ///
 /// # Errors
 /// Returns an error when the file is not a readable WAV file.
 pub fn read_stereo(path: &Path) -> Result<Stereo> {
-    let mut reader = hound::WavReader::open(path).map_err(|e| audio_error(path, e.to_string()))?;
+    let mut reader = hound::WavReader::open(path).map_err(|e| Error::audio(path, e.to_string()))?;
     let spec = reader.spec();
     let samples: Vec<f32> = match spec.sample_format {
         hound::SampleFormat::Float => reader
             .samples::<f32>()
             .collect::<std::result::Result<_, _>>()
-            .map_err(|e| audio_error(path, e.to_string()))?,
+            .map_err(|e| Error::audio(path, e.to_string()))?,
         hound::SampleFormat::Int => {
             let scale = 1.0 / (1_i64 << (spec.bits_per_sample.max(1) - 1)) as f32;
             reader
                 .samples::<i32>()
                 .map(|s| s.map(|s| s as f32 * scale))
                 .collect::<std::result::Result<_, _>>()
-                .map_err(|e| audio_error(path, e.to_string()))?
+                .map_err(|e| Error::audio(path, e.to_string()))?
         }
     };
     let channels = usize::from(spec.channels.max(1));
@@ -115,9 +108,7 @@ pub fn read_stereo(path: &Path) -> Result<Stereo> {
 /// # Errors
 /// Returns an error when the file cannot be written.
 pub fn write_stereo(path: &Path, audio: &Stereo) -> Result<()> {
-    let mut partial = path.file_name().unwrap_or_default().to_os_string();
-    partial.push(".partial");
-    let partial = path.with_file_name(partial);
+    let partial = audio::partial_path(path);
     let spec = hound::WavSpec {
         channels: 2,
         sample_rate: audio.rate,
@@ -125,18 +116,18 @@ pub fn write_stereo(path: &Path, audio: &Stereo) -> Result<()> {
         sample_format: hound::SampleFormat::Int,
     };
     let mut writer =
-        hound::WavWriter::create(&partial, spec).map_err(|e| audio_error(path, e.to_string()))?;
+        hound::WavWriter::create(&partial, spec).map_err(|e| Error::audio(path, e.to_string()))?;
     let scale = f32::from(i16::MAX);
     for i in 0..audio.frames() {
         for sample in [audio.left[i], audio.right[i]] {
             writer
                 .write_sample((sample.clamp(-1.0, 1.0) * scale).round() as i16)
-                .map_err(|e| audio_error(path, e.to_string()))?;
+                .map_err(|e| Error::audio(path, e.to_string()))?;
         }
     }
     writer
         .finalize()
-        .map_err(|e| audio_error(path, e.to_string()))?;
+        .map_err(|e| Error::audio(path, e.to_string()))?;
     std::fs::rename(&partial, path).map_err(|e| Error::io(path, e))
 }
 
@@ -489,9 +480,7 @@ pub fn write(audio: &Stereo, out: &Path) -> Result<()> {
 /// # Errors
 /// Returns an error when the conversion fails.
 pub fn convert(input: &Path, output: &Path, rate: u32) -> Result<()> {
-    let mut partial = output.file_name().unwrap_or_default().to_os_string();
-    partial.push(".partial");
-    let partial = output.with_file_name(partial);
+    let partial = audio::partial_path(output);
     let format = format!("LEF32@{rate}");
     audio::run(
         "/usr/bin/afconvert",

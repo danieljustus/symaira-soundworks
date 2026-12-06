@@ -1624,18 +1624,10 @@ fn edit_sound_cmd(what: &EditWhat, json: bool) -> CliResult<()> {
 }
 
 fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
-    if matches!(
-        args.what,
-        EditWhat::Sound { .. } | EditWhat::AddSound { .. }
-    ) {
-        return edit_sound_cmd(&args.what, json);
-    }
-    let script_args = match &args.what {
-        EditWhat::Pause { at, .. }
-        | EditWhat::Emphasis { at, .. }
-        | EditWhat::Style { at, .. }
-        | EditWhat::Text { at, .. }
-        | EditWhat::Speaker { at, .. } => &at.script,
+    let at = match &args.what {
+        EditWhat::Sound { .. } | EditWhat::AddSound { .. } => {
+            return edit_sound_cmd(&args.what, json);
+        }
         EditWhat::Cast {
             script: path,
             name,
@@ -1665,24 +1657,11 @@ fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
             script::parse(&edited)?;
             return write_edit(path, &source, &edited, json);
         }
-        EditWhat::Sound { .. } | EditWhat::AddSound { .. } => unreachable!("handled above"),
-    };
-    let segment_of = |what: &EditWhat| match what {
         EditWhat::Pause { at, .. }
         | EditWhat::Emphasis { at, .. }
         | EditWhat::Style { at, .. }
         | EditWhat::Text { at, .. }
-        | EditWhat::Speaker { at, .. } => at.segment,
-        EditWhat::Cast { .. }
-        | EditWhat::Head { .. }
-        | EditWhat::Sound { .. }
-        | EditWhat::AddSound { .. } => {
-            unreachable!("handled above")
-        }
-    };
-    let at = SegmentArgs {
-        script: script_args.clone(),
-        segment: segment_of(&args.what),
+        | EditWhat::Speaker { at, .. } => at,
     };
     let loaded = load(&at.script)?;
     let (source, script, plan) = (&loaded.source, &loaded.script, &loaded.plan);
@@ -1716,9 +1695,7 @@ fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
         EditWhat::Cast { .. }
         | EditWhat::Head { .. }
         | EditWhat::Sound { .. }
-        | EditWhat::AddSound { .. } => {
-            unreachable!("handled above")
-        }
+        | EditWhat::AddSound { .. } => unreachable!("returned above"),
     };
     if edited != *source {
         // The edited script must still be a script the same voices can read.
