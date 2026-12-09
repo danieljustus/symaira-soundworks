@@ -99,8 +99,34 @@ public final class AppModel {
         if case .loaded(let report) = doctorState { report } else { nil }
     }
 
+    /// The library has been read and holds no voice: nothing can be spoken yet.
+    var hasNoVoices: Bool {
+        if case .loaded(let list) = voices { list.isEmpty } else { false }
+    }
+
+    /// One line about whether the tool behind the app can work, for the sidebar.
+    var setupStatus: (text: String, tone: SymairaTone) {
+        guard client != nil else { return (L("Tool not found"), .critical) }
+        if isRendering { return (L("Rendering…"), .neutral) }
+        switch doctorState {
+        case .idle, .loading:
+            return (L("Checking setup…"), .neutral)
+        case .loaded(let doctor):
+            if !doctor.ok { return (L("Setup incomplete"), .warning) }
+            if hasNoVoices { return (L("No voices yet"), .warning) }
+            if doctor.ready == false { return (L("Setup needs attention"), .warning) }
+            return (L("Ready"), .positive)
+        case .failed:
+            return (L("Setup check failed"), .critical)
+        }
+    }
+
     private(set) var script: URL?
     private(set) var project: SymairaPageLoadState<RenderInfo> = .idle
+    /// What the tool leaves out of the script or does differently (a sound mark inside a
+    /// sentence, an unknown setting or tag, a speaker without text), with its line: from the last
+    /// layout, and after a save in the text view from `symsound check`.
+    private(set) var scriptWarnings: [PlanWarning] = []
     private(set) var chapterIndex = 0
     private(set) var chapter: LoadedChapter?
     /// Index of the selected item in the timeline of the chapter.
@@ -240,6 +266,7 @@ public final class AppModel {
         range = nil
         notice = nil
         project = .loading
+        scriptWarnings = []
         player.load(nil, keepPosition: false)
         destination = .studio
         cast = nil
@@ -287,6 +314,9 @@ public final class AppModel {
         autosaveTask = Task {
             try? await Task.sleep(for: .seconds(1.5))
             guard !Task.isCancelled else { return }
+            // From here on this task is the save. `saveText` cancels a save that is still
+            // waiting; cancelling this one would stop the `write` it is running.
+            autosaveTask = nil
             await saveText()
         }
     }
@@ -303,6 +333,7 @@ public final class AppModel {
             savedText = text
             textProblem = nil
             await loadCast()
+            scriptWarnings = (try? await client.warnings(script: script)) ?? []
             return true
         } catch {
             textProblem = describe(error)
@@ -405,6 +436,7 @@ public final class AppModel {
     private func show(_ info: RenderInfo) {
         let sameChapter = chapter?.timeline.chapter == chapterIndex
         project = .loaded(info)
+        scriptWarnings = info.project.warnings
         chapterIndex = min(chapterIndex, max(0, info.project.chapters.count - 1))
         guard info.project.chapters.indices.contains(chapterIndex) else {
             chapter = nil

@@ -9,8 +9,10 @@ import VoiceKit
 // Data: `symsound layout` for the overview, then timeline.json, mix.pk and mix.wav of the open
 //       chapter from the workspace next to the script. Read again after every edit and render.
 // States: no tool (error with the way to Settings), no script (empty with Create Script and
-//         Open Script), reading (loading), script cannot be laid out (Edit Text or Retry),
-//         nothing to say yet (empty with Write Text). Text mode: see ScriptWriter.
+//         Open Script; with an empty voice library it leads to Voices first), reading (loading),
+//         script cannot be laid out (Edit Text or Retry), nothing to say yet (empty with Write
+//         Text), notes on the script (folded warning above track or text). Text mode: see
+//         ScriptWriter.
 // Density: workbench over the full width: audio track on top, script and inspector below.
 // Platform: macOS workspace. Keys: voice_zoom, voice_last_script. Transport keys of an audio editor
 //           (Space, Shift-Space, Home, End, arrows, Esc) while no text field is edited.
@@ -42,6 +44,16 @@ struct StudioPage: View {
                     Button(L("Open Settings")) { openSettings() }
                         .symairaButtonStyle(.primary)
                 }
+            } else if model.script == nil, model.hasNoVoices {
+                SymairaPageEmpty(
+                    icon: .microphone, title: L("No Voice Yet"),
+                    message: L("Every script is spoken by a voice from the library, and the library is empty. Generate a voice from a description or clone one from a recording first.")
+                ) {
+                    Button(L("Open Voices")) { model.destination = .voices }
+                        .symairaButtonStyle(.primary)
+                    Button(L("Create Script…")) { model.showsNewScript = true }
+                        .symairaButtonStyle(.secondary)
+                }
             } else if model.script == nil {
                 SymairaPageEmpty(
                     icon: .document, title: L("No Script Open"),
@@ -58,6 +70,7 @@ struct StudioPage: View {
                         if let notice = model.notice {
                             SymairaNotice(message: notice.message, tone: notice.tone, onDismiss: { model.notice = nil })
                         }
+                        ScriptNotes(warnings: model.scriptWarnings)
                         ScriptWriter()
                     } else if case .failed(let message) = model.project {
                         SymairaPageEmpty(icon: .warning, title: L("Script Cannot Be Read"), message: message) {
@@ -211,6 +224,7 @@ private struct Workbench: View {
             if let notice = model.notice {
                 SymairaNotice(message: notice.message, tone: notice.tone, onDismiss: { model.notice = nil })
             }
+            ScriptNotes(warnings: model.scriptWarnings)
             if let progress = model.progress {
                 HStack(spacing: SymairaSpacing.medium) {
                     ProgressView(value: Double(progress.done), total: Double(max(progress.of, 1)))
@@ -324,5 +338,41 @@ private struct Workbench: View {
         default: return false
         }
         return true
+    }
+}
+
+/// What the tool leaves out of the script or does differently, with the line it is about
+/// (`warnings` of `symsound layout` and `check`). One line until it is opened, so it never pushes
+/// the track away; nothing at all when there is nothing to say.
+struct ScriptNotes: View {
+    let warnings: [PlanWarning]
+    @State private var isExpanded = false
+
+    var body: some View {
+        if !warnings.isEmpty {
+            DisclosureGroup(isExpanded: $isExpanded) {
+                VStack(alignment: .leading, spacing: SymairaSpacing.xSmall) {
+                    ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
+                        Text(Self.text(warning))
+                            .symairaText(.secondary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.top, SymairaSpacing.xSmall)
+            } label: {
+                SymairaStatusLabel(Self.title(count: warnings.count), tone: .warning)
+            }
+            .symairaCard(padding: SymairaSpacing.small)
+        }
+    }
+
+    static func title(count: Int) -> String {
+        count == 1 ? L("1 note on this script") : L("%d notes on this script", count)
+    }
+
+    /// A note about the script as a whole has line 0 and no line number.
+    static func text(_ warning: PlanWarning) -> String {
+        warning.line > 0 ? L("Line %d: %@", warning.line, warning.message) : warning.message
     }
 }

@@ -70,6 +70,11 @@ public struct SymsoundClient: Sendable {
         try await run(DoctorReport.self, ["doctor"], timeout: 60, allowFailure: true)
     }
 
+    /// The notes on a script, without laying it out: `symsound check` reads only the script.
+    public func warnings(script: URL) async throws -> [PlanWarning] {
+        try await run(Checked.self, ["check", script.path]).warnings
+    }
+
     // MARK: Changing the script
 
     public func setPause(script: URL, afterSegment segment: Int, ms: Int?) async throws {

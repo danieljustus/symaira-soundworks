@@ -43,7 +43,7 @@ struct SettingsView: View {
                     case .loaded(let doctor):
                         ForEach(Array(doctor.findings.enumerated()), id: \.offset) { _, finding in
                             LabeledContent {
-                                SymairaStatusLabel(label(finding.state), tone: tone(finding.state))
+                                SymairaStatusLabel(Self.label(finding), tone: Self.tone(finding))
                             } label: {
                                 Text(finding.name)
                                 Text(finding.hint.map { "\(finding.detail)\n\($0)" } ?? finding.detail)
@@ -162,18 +162,19 @@ struct SettingsView: View {
         if case .loading = model.doctorState { true } else { false }
     }
 
-    private func label(_ state: String) -> String {
-        switch state {
+    /// A warning needs attention only when the tool says it is not optional; older tools do not say.
+    static func label(_ finding: DoctorFinding) -> String {
+        switch finding.state {
         case "ok": L("In Place")
-        case "warn": L("Optional")
+        case "warn": finding.optional == false ? L("Needs Attention") : L("Optional")
         default: L("Missing")
         }
     }
 
-    private func tone(_ state: String) -> SymairaTone {
-        switch state {
+    static func tone(_ finding: DoctorFinding) -> SymairaTone {
+        switch finding.state {
         case "ok": .positive
-        case "warn": .warning
+        case "warn": finding.optional == true ? .neutral : .warning
         default: .critical
         }
     }

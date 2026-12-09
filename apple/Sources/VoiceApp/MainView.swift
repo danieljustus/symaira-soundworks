@@ -70,6 +70,7 @@ private struct Sidebar: View {
                 }
             }
             Spacer()
+            let status = model.setupStatus
             if showsLabel {
                 SymairaStatusLabel(status.text, tone: status.tone)
                     .padding(.horizontal, SymairaSpacing.small)
@@ -79,19 +80,5 @@ private struct Sidebar: View {
             }
         }
         .padding(SymairaSpacing.medium)
-    }
-
-    /// One line about whether the tool behind the app can work.
-    private var status: (text: String, tone: SymairaTone) {
-        guard model.client != nil else { return (L("Tool not found"), .critical) }
-        if model.isRendering { return (L("Rendering…"), .neutral) }
-        switch model.doctorState {
-        case .idle, .loading:
-            return (L("Checking setup…"), .neutral)
-        case .loaded(let doctor):
-            return doctor.ok ? (L("Ready"), .positive) : (L("Setup incomplete"), .warning)
-        case .failed:
-            return (L("Setup check failed"), .critical)
-        }
     }
 }

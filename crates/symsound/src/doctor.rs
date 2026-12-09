@@ -21,6 +21,23 @@ struct Finding {
     detail: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     hint: Option<String>,
+    /// Whether speaking and rendering a script work without it. A `warn` that is not optional
+    /// (an empty voice library, no default voice, a cloud voice without a key) needs attention.
+    optional: bool,
+}
+
+impl Finding {
+    fn optional(mut self, optional: bool) -> Self {
+        self.optional = optional;
+        self
+    }
+}
+
+/// Nothing fails and every warning is about something optional.
+fn ready(findings: &[Finding]) -> bool {
+    findings
+        .iter()
+        .all(|f| f.state == "ok" || (f.state == "warn" && f.optional))
 }
 
 fn finding(
@@ -34,6 +51,7 @@ fn finding(
         state,
         detail: detail.into(),
         hint: hint.map(str::to_owned),
+        optional: false,
     }
 }
 
@@ -116,20 +134,21 @@ pub fn run(json: bool) -> CliResult<()> {
         ),
     ] {
         let dir = cache.join(model);
-        if dir.is_dir() {
-            findings.push(finding(name, "ok", dir.display().to_string(), None));
+        let found = if dir.is_dir() {
+            finding(name, "ok", dir.display().to_string(), None)
         } else {
-            findings.push(finding(
+            finding(
                 name,
                 if needed { "fail" } else { "warn" },
                 format!("{model} is not downloaded"),
                 Some(hint),
-            ));
-        }
+            )
+        };
+        findings.push(found.optional(!needed));
     }
 
     let dir = cache.join(sound::MODEL_ID);
-    findings.push(if dir.is_dir() {
+    let found = if dir.is_dir() {
         finding(
             "model: sound",
             "ok",
@@ -143,7 +162,8 @@ pub fn run(json: bool) -> CliResult<()> {
             format!("{} is not downloaded ({})", sound::MODEL_ID, sound::LICENSE),
             Some("`symsound sfx` and `symsound music` download it on first use (about 5 GB)"),
         )
-    });
+    };
+    findings.push(found.optional(true));
 
     for (tool, purpose, needed) in [
         ("afconvert", "audio conversion", true),
@@ -159,12 +179,15 @@ pub fn run(json: bool) -> CliResult<()> {
         } else {
             "warn"
         };
-        findings.push(finding(
-            "tool",
-            state,
-            format!("{tool}: {purpose}"),
-            (!found).then_some("not found on PATH"),
-        ));
+        findings.push(
+            finding(
+                "tool",
+                state,
+                format!("{tool}: {purpose}"),
+                (!found).then_some("not found on PATH"),
+            )
+            .optional(!needed),
+        );
     }
 
     let voices_dir = config::voices_dir();
@@ -231,27 +254,36 @@ pub fn run(json: bool) -> CliResult<()> {
         ));
     }
     let llm = config.llm.provider.as_deref().unwrap_or("ollama");
-    findings.push(finding(
-        "llm",
-        if config.llm.model.is_some() {
-            "ok"
-        } else {
-            "warn"
-        },
-        format!(
-            "{llm}, model: {}",
-            config.llm.model.as_deref().unwrap_or("none")
-        ),
-        config
-            .llm
-            .model
-            .is_none()
-            .then_some("set [llm] model, or pass --model to `symsound prepare`"),
-    ));
+    findings.push(
+        finding(
+            "llm",
+            if config.llm.model.is_some() {
+                "ok"
+            } else {
+                "warn"
+            },
+            format!(
+                "{llm}, model: {}",
+                config.llm.model.as_deref().unwrap_or("none")
+            ),
+            config
+                .llm
+                .model
+                .is_none()
+                .then_some("set [llm] model, or pass --model to `symsound prepare`"),
+        )
+        .optional(true),
+    );
 
     let failed = findings.iter().filter(|f| f.state == "fail").count();
+    let ready = ready(&findings);
     if json {
-        print_json(&json!({"result": "doctor", "ok": failed == 0, "findings": findings}));
+        print_json(&json!({
+            "result": "doctor",
+            "ok": failed == 0,
+            "ready": ready,
+            "findings": findings,
+        }));
     } else {
         for f in &findings {
             let mark = match f.state {
@@ -259,17 +291,24 @@ pub fn run(json: bool) -> CliResult<()> {
                 "warn" => "warn",
                 _ => "FAIL",
             };
-            out!("{mark}  {:<16} {}", f.name, f.detail);
+            let optional = if f.state == "warn" && f.optional {
+                " (optional)"
+            } else {
+                ""
+            };
+            out!("{mark}  {:<16} {}{optional}", f.name, f.detail);
             if let Some(hint) = &f.hint {
                 out!("      {hint}");
             }
         }
         out!(
             "{}",
-            if failed == 0 {
+            if failed > 0 {
+                "Not ready: fix the FAIL lines."
+            } else if ready {
                 "Ready."
             } else {
-                "Not ready: fix the FAIL lines."
+                "Not ready yet: see the warn lines that are not optional."
             }
         );
     }
@@ -277,5 +316,24 @@ pub fn run(json: bool) -> CliResult<()> {
         Ok(())
     } else {
         Err(crate::other(format!("{failed} check(s) failed")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_voice_library_is_not_ready_but_a_missing_language_model_is() {
+        let library = finding("voices", "warn", "the voice library is empty", None);
+        let llm = finding("llm", "warn", "ollama, model: none", None).optional(true);
+        let tool = finding("tool", "ok", "afconvert: audio conversion", None);
+        assert!(!ready(&[tool, library, llm]));
+        let llm = finding("llm", "warn", "ollama, model: none", None).optional(true);
+        let voices = finding("voices", "ok", "1 (anna), default: anna", None);
+        assert!(ready(&[voices, llm]));
+        assert!(!ready(&[
+            finding("engine", "fail", "not found", None).optional(true)
+        ]));
     }
 }

@@ -391,13 +391,25 @@ public struct DoctorFinding: Decodable, Sendable, Equatable, Identifiable {
     public var state: String
     public var detail: String
     public var hint: String?
+    /// Whether speaking and rendering work without it; a `warn` that is not optional needs
+    /// attention. Older tools leave it out.
+    public var optional: Bool?
 
     public var id: String { name + detail }
 }
 
 public struct DoctorReport: Decodable, Sendable, Equatable {
+    /// Nothing failed.
     public var ok: Bool
+    /// Nothing failed and every warning is about something optional. Absent from older tools.
+    public var ready: Bool?
     public var findings: [DoctorFinding]
+}
+
+/// The part of `symsound check` the app reads: what the tool leaves out of the script or does
+/// differently, with the line it is about.
+struct Checked: Decodable {
+    var warnings: [PlanWarning]
 }
 
 /// One line of `symsound --json render`.

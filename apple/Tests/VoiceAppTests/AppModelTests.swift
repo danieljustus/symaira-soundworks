@@ -13,7 +13,8 @@ import Testing
 private struct Stage {
     let dir: URL
     let script: URL
-    let defaults: UserDefaults
+    let scratch = ScratchDefaults("symaira-soundworks-tests")
+    var defaults: UserDefaults { scratch.defaults }
     let original = "Eins. Zwei.\n"
 
     init() throws {
@@ -71,7 +72,8 @@ private struct Stage {
           write) if grep -q BAD "$4"; then echo '{"result":"error","error":"not a script"}'; exit 1; fi
                  cp "$4" "$2"; echo '{"result":"edited","changed":true,"script":"x"}' ;;
           cast) echo '{"result":"cast","script":"x","default":"yan","library":["mira","yan"],"speakers":[{"name":"anna","voice":null,"source":"missing","ready":false}]}' ;;
-          doctor) echo '{"result":"doctor","ok":true,"findings":[]}' ;;
+          doctor) cat "$here/doctor.json" 2>/dev/null || echo '{"result":"doctor","ok":true,"findings":[]}' ;;
+          check) cat "$here/check.json" 2>/dev/null || echo '{"result":"check","warnings":[]}' ;;
           voice) case "$2" in
                    add) echo "$@" > "$here/voice-add.txt"
                         echo '{"result":"voice_added","name":"anna","dir":"x","seconds":1,"ref_text":"x","notes":[]}' ;;
@@ -83,13 +85,34 @@ private struct Stage {
         """.write(to: tool, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
 
-        let suite = "symaira-soundworks-tests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)!
         defaults.set(tool.path, forKey: Preference.toolPath)
         defaults.set(script.path, forKey: Preference.lastScript)
     }
 
     var text: String { (try? String(contentsOf: script, encoding: .utf8)) ?? "" }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: dir)
+        scratch.remove()
+    }
+}
+
+/// Defaults of one test in a file of the temporary folder. A suite with a plain name leaves a plist
+/// in ~/Library/Preferences for every test, and `removePersistentDomain` only empties that file;
+/// a suite named by an absolute path keeps its plist at that path.
+struct ScratchDefaults {
+    let defaults: UserDefaults
+    private let file: URL
+
+    init(_ name: String) {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-\(UUID().uuidString)").path
+        defaults = UserDefaults(suiteName: path)!
+        file = URL(fileURLWithPath: path + ".plist")
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: file)
+    }
 }
 
 /// Waits until something the app does in the background has happened.
@@ -106,7 +129,7 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
 @MainActor
 @Test func anEditReachesTheScriptAndCanBeUndoneAndRedone() async throws {
     let stage = try Stage()
-    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    defer { stage.remove() }
     let model = AppModel(defaults: stage.defaults)
     let undo = UndoManager()
     undo.groupsByEvent = false
@@ -143,7 +166,7 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
 @MainActor
 @Test func anotherChapterIsReadFromItsOwnFiles() async throws {
     let stage = try Stage()
-    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    defer { stage.remove() }
     let model = AppModel(defaults: stage.defaults)
     model.start()
     try await eventually("the chapter is shown") { model.chapter != nil }
@@ -166,7 +189,7 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
 @MainActor
 @Test func aToolThatRefusesIsReportedInWords() async throws {
     let stage = try Stage()
-    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    defer { stage.remove() }
     let model = AppModel(defaults: stage.defaults)
     model.start()
     try await eventually("the chapter is shown") { model.chapter != nil }
@@ -180,7 +203,9 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
 
 @MainActor
 @Test func withoutTheToolNothingPretendsToWork() async throws {
-    let defaults = UserDefaults(suiteName: "symaira-soundworks-tests-\(UUID().uuidString)")!
+    let scratch = ScratchDefaults("symaira-soundworks-tests")
+    defer { scratch.remove() }
+    let defaults = scratch.defaults
     defaults.set("/nonexistent/symsound", forKey: Preference.toolPath)
     let model = AppModel(defaults: defaults)
     model.start()
@@ -200,7 +225,7 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
 @MainActor
 @Test func aRangeIsSelectedZoomedToAndForgottenWithItsChapter() async throws {
     let stage = try Stage()
-    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    defer { stage.remove() }
     let model = AppModel(defaults: stage.defaults)
     model.start()
     try await eventually("the chapter is shown") { model.chapter != nil }
@@ -239,7 +264,7 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
 @MainActor
 @Test func theTextViewSavesThroughTheToolAndKeepsWhatItRefuses() async throws {
     let stage = try Stage()
-    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    defer { stage.remove() }
     let model = AppModel(defaults: stage.defaults)
     model.start()
     try await eventually("the chapter is shown") { model.chapter != nil }
@@ -285,7 +310,7 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
 @MainActor
 @Test func aSoundMarkIsChangedThroughTheToolAndTheLabKnowsWhereANewOneGoes() async throws {
     let stage = try Stage()
-    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    defer { stage.remove() }
     let model = AppModel(defaults: stage.defaults)
     model.start()
     try await eventually("the chapter is shown") { model.chapter != nil }
@@ -307,7 +332,7 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
 @MainActor
 @Test func aChosenDraftGoesIntoTheLibraryAndARefusedFileIsSaidInWords() async throws {
     let stage = try Stage()
-    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    defer { stage.remove() }
     let model = AppModel(defaults: stage.defaults)
     model.start()
     try await eventually("the chapter is shown") { model.chapter != nil }
@@ -329,7 +354,7 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
 @MainActor
 @Test func coverAndNarratorGoIntoTheHeadAndCastingSaysWhatItFound() async throws {
     let stage = try Stage()
-    defer { try? FileManager.default.removeItem(at: stage.dir) }
+    defer { stage.remove() }
     let model = AppModel(defaults: stage.defaults)
     model.start()
     try await eventually("the chapter is shown") { model.chapter != nil }
@@ -391,7 +416,9 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
     """.write(to: tool, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
 
-    let defaults = UserDefaults(suiteName: "symaira-soundworks-tests-\(UUID().uuidString)")!
+    let scratch = ScratchDefaults("symaira-soundworks-tests")
+    defer { scratch.remove() }
+    let defaults = scratch.defaults
     defaults.set(tool.path, forKey: Preference.toolPath)
     let model = AppModel(defaults: defaults)
     model.start()
@@ -460,4 +487,70 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
     try Data([0, 1]).write(to: wav)
     SoundLengthValidation.removeLabFolders(for: [ComposedTake(path: wav.path, take: 1, seconds: 3)])
     #expect(!FileManager.default.fileExists(atPath: labDir.path))
+}
+
+@MainActor
+@Test func notesOnTheScriptReachTheModelAfterOpeningAndAfterASave() async throws {
+    let stage = try Stage()
+    defer { stage.remove() }
+    let layout = stage.dir.appendingPathComponent("layout.json")
+    let warnings = #"[{"line":10,"message":"a sound mark goes on a line of its own; this one is left out"},{"line":0,"message":"voice 'yan' does not understand audio tags: 1 tag(s) are left out"}]"#
+    try String(contentsOf: layout, encoding: .utf8)
+        .replacingOccurrences(of: #""warnings":[]"#, with: #""warnings":\#(warnings)"#)
+        .write(to: layout, atomically: true, encoding: .utf8)
+    let model = AppModel(defaults: stage.defaults)
+    model.start()
+    try await eventually("the chapter is shown") { model.chapter != nil }
+    #expect(model.scriptWarnings.map(\.line) == [10, 0])
+    #expect(ScriptNotes.title(count: model.scriptWarnings.count) == L("%d notes on this script", 2))
+    #expect(ScriptNotes.text(model.scriptWarnings[0]) == L("Line %d: %@", 10, "a sound mark goes on a line of its own; this one is left out"))
+    #expect(ScriptNotes.text(model.scriptWarnings[1]).hasPrefix("voice 'yan'"))
+
+    // A save in the text view asks `check` again; the note about the speaker comes from there.
+    try #"{"result":"check","warnings":[{"line":3,"message":"speaker @anna without text"}]}"#
+        .write(to: stage.dir.appendingPathComponent("check.json"), atomically: true, encoding: .utf8)
+    await model.setMode(.text)
+    model.editorText = "@anna:\n\nGut.\n"
+    #expect(await model.saveText())
+    #expect(model.scriptWarnings.map(\.message) == ["speaker @anna without text"])
+}
+
+@MainActor
+@Test func anEmptyVoiceLibraryIsNotReady() async throws {
+    let stage = try Stage()
+    defer { stage.remove() }
+    try #"""
+    {"result":"doctor","ok":true,"ready":false,"findings":[{"name":"voices","state":"warn","detail":"the voice library is empty","optional":false},{"name":"llm","state":"warn","detail":"ollama, model: none","optional":true}]}
+    """#.write(to: stage.dir.appendingPathComponent("doctor.json"), atomically: true, encoding: .utf8)
+    let model = AppModel(defaults: stage.defaults)
+    model.start()
+    try await eventually("setup and voices are read") {
+        if case .loaded = model.voices, model.doctor != nil { true } else { false }
+    }
+    // The stand-in's library is empty.
+    #expect(model.hasNoVoices)
+    #expect(model.setupStatus.text == L("No voices yet"))
+    #expect(model.setupStatus.tone == .warning)
+    let findings = model.doctor?.findings ?? []
+    #expect(findings.map(SettingsView.label) == [L("Needs Attention"), L("Optional")])
+    #expect(findings.map(SettingsView.tone) == [.warning, .neutral])
+    // An older tool does not say what is optional: its warnings stay "Optional".
+    let old = DoctorFinding(name: "voices", state: "warn", detail: "x", hint: nil, optional: nil)
+    #expect(SettingsView.label(old) == L("Optional"))
+}
+
+@MainActor
+@Test func typingIsSavedOnItsOwnWithoutReportingAFailure() async throws {
+    let stage = try Stage()
+    defer { stage.remove() }
+    let model = AppModel(defaults: stage.defaults)
+    model.start()
+    try await eventually("the chapter is shown") { model.chapter != nil }
+    await model.setMode(.text)
+
+    // No button: the editor saves 1.5 s after typing stops, through the same `write`.
+    model.editorText = "Getippt.\n"
+    try await eventually("the typed text is saved") { !model.hasUnsavedText || model.textProblem != nil }
+    #expect(model.textProblem == nil)
+    #expect(stage.text == "Getippt.\n")
 }

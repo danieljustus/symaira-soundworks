@@ -74,8 +74,9 @@ private func makeChecker(payload: Data = releaseJSON(), statusCode: Int = 200) -
 
 @MainActor
 @Test func updateCheckDetectsReleaseAndPersistsSkippedVersion() async throws {
-    let suite = "symaira-soundworks-updates-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
+    let scratch = ScratchDefaults("symaira-soundworks-updates")
+    defer { scratch.remove() }
+    let defaults = scratch.defaults
     let (checker, cacheDir) = makeChecker()
     defer { try? FileManager.default.removeItem(at: cacheDir) }
 
@@ -120,8 +121,9 @@ private func makeChecker(payload: Data = releaseJSON(), statusCode: Int = 200) -
 
 @MainActor
 @Test func directDownloadInstallFiltersSidecarsAndRelaunches() async throws {
-    let suite = "symaira-soundworks-updates-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
+    let scratch = ScratchDefaults("symaira-soundworks-updates")
+    defer { scratch.remove() }
+    let defaults = scratch.defaults
     let (checker, cacheDir) = makeChecker()
     defer { try? FileManager.default.removeItem(at: cacheDir) }
 
@@ -167,8 +169,9 @@ private func makeChecker(payload: Data = releaseJSON(), statusCode: Int = 200) -
 
 @MainActor
 @Test func relaunchFailureSurfacesErrorInsteadOfSwallowingIt() async throws {
-    let suite = "symaira-soundworks-updates-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
+    let scratch = ScratchDefaults("symaira-soundworks-updates")
+    defer { scratch.remove() }
+    let defaults = scratch.defaults
     let (checker, cacheDir) = makeChecker()
     defer { try? FileManager.default.removeItem(at: cacheDir) }
 
@@ -191,8 +194,9 @@ private func makeChecker(payload: Data = releaseJSON(), statusCode: Int = 200) -
 
 @MainActor
 @Test func homebrewInstallDefersToBrewUpgradeInsteadOfSelfUpdating() async throws {
-    let suite = "symaira-soundworks-updates-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
+    let scratch = ScratchDefaults("symaira-soundworks-updates")
+    defer { scratch.remove() }
+    let defaults = scratch.defaults
     let (checker, cacheDir) = makeChecker()
     defer { try? FileManager.default.removeItem(at: cacheDir) }
 
@@ -231,8 +235,9 @@ private func makeChecker(payload: Data = releaseJSON(), statusCode: Int = 200) -
 
 @MainActor
 @Test func checksumOrCosignFailureShowsErrorAndDoesNotAdvanceToRelaunch() async throws {
-    let suite = "symaira-soundworks-updates-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
+    let scratch = ScratchDefaults("symaira-soundworks-updates")
+    defer { scratch.remove() }
+    let defaults = scratch.defaults
     let (checker, cacheDir) = makeChecker()
     defer { try? FileManager.default.removeItem(at: cacheDir) }
 
