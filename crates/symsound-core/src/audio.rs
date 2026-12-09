@@ -65,6 +65,7 @@ pub fn read_wav(path: &Path) -> Result<(Vec<i16>, u32)> {
 /// Returns an error when the file cannot be written.
 pub fn write_wav(path: &Path, samples: &[i16], rate: u32) -> Result<()> {
     let partial = partial_path(path);
+    clear(&partial)?;
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate: rate,
@@ -92,6 +93,31 @@ pub(crate) fn partial_path(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".partial");
     path.with_file_name(name)
+}
+
+/// Removes a file or link at `path`, so that what is written there next is a new file. Writing
+/// to a name that holds a link writes to wherever the link points, and a script folder can come
+/// from someone else with links planted under the names of partial files.
+///
+/// # Errors
+/// Returns an error when something is there and cannot be removed.
+pub fn clear(path: &Path) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Error::io(path, e)),
+        _ => Ok(()),
+    }
+}
+
+/// Writes a file in one step: it appears complete or not at all, and neither a link under its
+/// name nor one under the name of its partial file is followed.
+///
+/// # Errors
+/// Returns an error when the file cannot be written.
+pub fn write_file(path: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
+    let partial = partial_path(path);
+    clear(&partial)?;
+    std::fs::write(&partial, contents).map_err(|e| Error::io(&partial, e))?;
+    std::fs::rename(&partial, path).map_err(|e| Error::io(path, e))
 }
 
 /// Runs a helper program and returns its stdout.
@@ -144,6 +170,7 @@ pub fn has_tool(tool: &str) -> bool {
 /// Returns an error when the conversion fails.
 pub fn convert_to_clip(input: &Path, output: &Path) -> Result<()> {
     let partial = partial_path(output);
+    clear(&partial)?;
     let format = format!("LEI16@{SAMPLE_RATE}");
     run(
         "/usr/bin/afconvert",
@@ -250,6 +277,7 @@ impl MixWriter {
             sample_format: hound::SampleFormat::Int,
         };
         let partial = partial_path(path);
+        clear(&partial)?;
         let writer = hound::WavWriter::create(&partial, spec)
             .map_err(|e| Error::audio(path, e.to_string()))?;
         Ok(Self {
@@ -413,6 +441,7 @@ impl MixWriter {
 /// Returns an error when the file cannot be written.
 pub fn write_peaks(path: &Path, peaks: &[(i16, i16)]) -> Result<()> {
     let partial = partial_path(path);
+    clear(&partial)?;
     let file = File::create(&partial).map_err(|e| Error::io(path, e))?;
     let mut out = BufWriter::new(file);
     let mut write = |bytes: &[u8]| out.write_all(bytes).map_err(|e| Error::io(path, e));

@@ -76,6 +76,41 @@ impl Workspace {
         &self.root
     }
 
+    /// Refuses a workspace that is or holds a link. symsound makes only plain folders and files
+    /// here; a link, in a script folder someone else made, would take writes, reads and `clean`
+    /// to files outside the workspace. Looks as deep as the workspace goes (`chapters/001/`).
+    ///
+    /// # Errors
+    /// Returns an error naming the first link found, or when the workspace cannot be read.
+    pub fn check(&self) -> Result<()> {
+        fn refuse(path: &Path) -> Error {
+            Error::Other(format!(
+                "{} is a link; a workspace holds only the folders and files symsound makes. \
+                 Remove the link or put the real folder in its place.",
+                path.display()
+            ))
+        }
+        fn walk(dir: &Path, depth: u8) -> Result<()> {
+            for entry in std::fs::read_dir(dir).map_err(|e| Error::io(dir, e))? {
+                let entry = entry.map_err(|e| Error::io(dir, e))?;
+                let kind = entry.file_type().map_err(|e| Error::io(dir, e))?;
+                if kind.is_symlink() {
+                    return Err(refuse(&entry.path()));
+                }
+                if kind.is_dir() && depth > 1 {
+                    walk(&entry.path(), depth - 1)?;
+                }
+            }
+            Ok(())
+        }
+        match std::fs::symlink_metadata(&self.root) {
+            Ok(meta) if meta.file_type().is_symlink() => Err(refuse(&self.root)),
+            Ok(meta) if meta.is_dir() => walk(&self.root, 3),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Error::io(&self.root, e)),
+            _ => Ok(()),
+        }
+    }
+
     #[must_use]
     pub fn clip(&self, key: &str) -> PathBuf {
         self.root.join("clips").join(format!("{key}.wav"))
@@ -132,9 +167,7 @@ pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     }
     let mut text = serde_json::to_string_pretty(value).map_err(|e| Error::Other(e.to_string()))?;
     text.push('\n');
-    let partial = path.with_extension("json.partial");
-    std::fs::write(&partial, text).map_err(|e| Error::io(&partial, e))?;
-    std::fs::rename(&partial, path).map_err(|e| Error::io(path, e))
+    audio::write_file(path, text)
 }
 
 /// What is known about a clip besides its samples.
@@ -1653,6 +1686,30 @@ pub(crate) mod tests {
                 format!("{key}.try1.wav").as_str()
             ]
         );
+    }
+
+    #[test]
+    fn a_workspace_with_a_link_anywhere_in_it_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, plan, ws) = fixture(dir.path(), "Eins. Zwei.\n");
+        let mut tone = Tone::new();
+        render(
+            &plan,
+            &ws,
+            &mut tone,
+            &RenderOptions::default(),
+            &mut |_| {},
+        )
+        .unwrap();
+        ws.check().unwrap();
+        let planted = ws.chapter_dir(0).join("mix.wav.partial");
+        std::os::unix::fs::symlink(dir.path().join("elsewhere"), &planted).unwrap();
+        let message = ws.check().unwrap_err().to_string();
+        assert!(message.contains("mix.wav.partial"), "{message}");
+        std::fs::remove_file(&planted).unwrap();
+        let linked = dir.path().join("linked.symsound");
+        std::os::unix::fs::symlink(ws.root(), &linked).unwrap();
+        assert!(Workspace::at(&linked).check().is_err());
     }
 
     #[test]
