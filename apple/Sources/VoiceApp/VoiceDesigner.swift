@@ -107,15 +107,7 @@ struct VoiceDesigner: View {
                     Text(L("Saved is the chosen preview, exactly as you heard it."))
                 }
             }
-            .formStyle(.grouped)
-            // Form rows are tools (workbench tier); the sheet footer is the page tier (CTRL-1).
-            .symairaControlTier(.workbench)
-            .safeAreaInset(edge: .top) {
-                if let problem {
-                    SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
-                        .padding([.horizontal, .top], SymairaSpacing.large)
-                }
-            }
+            .sheetForm(problem: $problem)
             .navigationTitle(editing.map { L("Generate %@ Again", $0.name) } ?? L("Generate Voice"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

@@ -336,15 +336,7 @@ struct NewScriptSheet: View {
                     }
                 }
             }
-            .formStyle(.grouped)
-            // Form rows are tools (workbench tier); the sheet footer is the page tier (CTRL-1).
-            .symairaControlTier(.workbench)
-            .safeAreaInset(edge: .top) {
-                if let problem {
-                    SymairaNotice(message: problem, tone: .critical, onDismiss: { self.problem = nil })
-                        .padding([.horizontal, .top], SymairaSpacing.large)
-                }
-            }
+            .sheetForm(problem: $problem)
             .navigationTitle(L("Create Script"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

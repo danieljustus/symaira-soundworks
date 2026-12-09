@@ -107,9 +107,10 @@ enum SoundworksUpdatePolicy {
 
 /// Keyless Cosign verifier for `checksums.txt` using `cosign verify-blob`.
 ///
-/// ponytail: CoreKit v0.29.0's `CosignCLIVerifier` omits the `verify-blob` subcommand and only
-/// searches raw `PATH` (tracked in danieljustus/symaira-corekit#538). Drop this wrapper once
-/// Soundworks pins a CoreKit release with that fix.
+/// ponytail: CoreKit's `CosignCLIVerifier` looks for cosign only in the process `PATH`, which has
+/// no Homebrew folder in an app started from the Finder (danieljustus/symaira-corekit#547); v0.29.0
+/// also omits `verify-blob` (#538, fixed in v0.30.0). Drop this wrapper once Soundworks pins a
+/// CoreKit release with #547 fixed.
 struct SoundworksCosignVerifier: CosignVerifier, Sendable {
     let repo: String
     let binaryName: String
