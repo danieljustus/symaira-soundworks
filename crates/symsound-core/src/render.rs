@@ -6,7 +6,8 @@
 //! clips/<key>.wav      one immutable clip per segment, with <key>.json beside it
 //! sounds/<key>.wav     one clip per sound mark (48 kHz float stereo)
 //! chapters/001/        mix.wav (speech), mix.pk (peaks) and timeline.json per chapter;
-//!                      full.wav, the stereo mix with the sounds, when the script has any
+//!                      full.wav, the stereo mix with the sounds, when the script has any;
+//!                      audio.json, what those mixes were made from
 //! project.json         overview of all chapters
 //! takes.json           which take of a segment is in use
 //! ```
@@ -761,6 +762,209 @@ fn existing(segment: &Segment, ws: &Workspace) -> Result<Option<ClipMeta>> {
     Ok(Some(meta))
 }
 
+/// Raise when `assemble` lays out or mixes differently, so that chapters laid out by an
+/// earlier build of the same version are mixed again.
+const LAYOUT_VERSION: u32 = 1;
+
+fn put(hasher: &mut Sha256, part: &[u8]) {
+    hasher.update((part.len() as u64).to_le_bytes());
+    hasher.update(part);
+}
+
+/// Size and time of change of a file, or nothing when it is not there.
+fn stamp(path: &Path) -> Vec<u8> {
+    let Some(meta) = std::fs::metadata(path)
+        .ok()
+        .filter(std::fs::Metadata::is_file)
+    else {
+        return Vec::new();
+    };
+    let changed = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    [
+        meta.len().to_le_bytes().as_slice(),
+        changed.to_le_bytes().as_slice(),
+    ]
+    .concat()
+}
+
+/// What the audio of a chapter is made from: its items, the clips and sounds on disk and how
+/// they are cut. Two layouts with the same key write the same `mix.wav`, `mix.pk` and
+/// `full.wav`, and the same positions, edges, words and levels into the timeline.
+fn audio_key(
+    chapter: &Chapter,
+    plan: &Plan,
+    ws: &Workspace,
+    metas: &BTreeMap<String, ClipMeta>,
+) -> String {
+    let mut h = Sha256::new();
+    put(&mut h, env!("CARGO_PKG_VERSION").as_bytes());
+    put(&mut h, &LAYOUT_VERSION.to_le_bytes());
+    put(&mut h, &[u8::from(plan.trim), u8::from(plan.has_sounds())]);
+    for item in &chapter.items {
+        match item {
+            Item::Pause(pause) => {
+                put(&mut h, b"pause");
+                put(&mut h, &pause.ms.to_le_bytes());
+            }
+            Item::Sound(cue) => {
+                put(&mut h, b"sound");
+                put(&mut h, cue.key.as_bytes());
+                put(
+                    &mut h,
+                    serde_json::to_string(&cue.layer)
+                        .unwrap_or_default()
+                        .as_bytes(),
+                );
+                put(&mut h, &[u8::from(cue.stop), u8::from(cue.waits())]);
+                put(&mut h, &cue.seconds.to_le_bytes());
+                put(&mut h, &cue.gain_db.to_le_bytes());
+                put(&mut h, &stamp(&ws.sound(&cue.key)));
+            }
+            Item::Segment(segment) => {
+                put(&mut h, b"segment");
+                put(&mut h, segment.key.as_bytes());
+                put(&mut h, segment.text.as_bytes());
+                // Words are placed by their text; where they stand in the script does not
+                // change the sound, so an edit before them leaves the chapter as it is.
+                for token in &segment.tokens {
+                    put(&mut h, token.text.as_bytes());
+                }
+                put(&mut h, &stamp(&ws.clip(&segment.key)));
+                if let Some(meta) = metas.get(&segment.key) {
+                    put(
+                        &mut h,
+                        &[meta.lead.to_le_bytes(), meta.trail.to_le_bytes()].concat(),
+                    );
+                }
+            }
+        }
+    }
+    hex::encode(h.finalize())
+}
+
+/// What an earlier `timeline.json` says that came from the audio.
+#[derive(Deserialize)]
+struct Laid {
+    samples: u64,
+    items: Vec<LaidItem>,
+}
+
+#[derive(Deserialize)]
+struct LaidItem {
+    start: u64,
+    samples: u64,
+    #[serde(default)]
+    lead: u64,
+    #[serde(default)]
+    trail: u64,
+    #[serde(default)]
+    words: Vec<WordTime>,
+    #[serde(default)]
+    gain_db_applied: Option<f64>,
+    #[serde(default)]
+    audible: u64,
+}
+
+/// The timeline of a chapter whose audio has not changed since its mixes were written: the
+/// numbers that come from the audio are those of the last layout, what comes from the plan and
+/// the clip checks (status, pace) is worked out again. Nothing is read from the audio files.
+fn reuse(
+    chapter: &Chapter,
+    plan: &Plan,
+    ws: &Workspace,
+    metas: &BTreeMap<String, ClipMeta>,
+    usual: &BTreeMap<String, f64>,
+    key: &str,
+) -> Option<Timeline> {
+    let dir = ws.chapter_dir(chapter.index);
+    let stored: String =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("audio.json")).ok()?).ok()?;
+    let mixes = ["mix.wav", "mix.pk"]
+        .into_iter()
+        .chain(plan.has_sounds().then_some("full.wav"));
+    if stored != key || !mixes.into_iter().all(|name| dir.join(name).is_file()) {
+        return None;
+    }
+    let laid: Laid =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("timeline.json")).ok()?).ok()?;
+    if laid.items.len() != chapter.items.len() {
+        return None;
+    }
+    let mut counts = Counts::default();
+    let items = chapter
+        .items
+        .iter()
+        .zip(laid.items)
+        .map(|(item, laid)| match item {
+            Item::Pause(pause) => TimelineItem::Pause {
+                start: laid.start,
+                samples: laid.samples,
+                pause: pause.clone(),
+            },
+            Item::Sound(cue) => {
+                let missing = !cue.stop && !ws.sound(&cue.key).is_file();
+                if !cue.stop {
+                    counts.add_sound(missing);
+                }
+                TimelineItem::Sound {
+                    start: laid.start,
+                    samples: laid.samples,
+                    status: if missing { Status::Missing } else { Status::Ok },
+                    cue: Box::new(cue.clone()),
+                    gain_db_applied: laid.gain_db_applied,
+                    audible: laid.audible,
+                }
+            }
+            Item::Segment(segment) => {
+                let meta = metas.get(&segment.key);
+                let usual_pace = usual.get(&segment.voice).copied();
+                let status = meta.map_or(Status::Missing, |m| status_of(m, usual_pace));
+                counts.add(status);
+                TimelineItem::Segment {
+                    start: laid.start,
+                    samples: laid.samples,
+                    status,
+                    segment: Box::new(segment.clone()),
+                    lead: laid.lead,
+                    trail: laid.trail,
+                    check: meta.and_then(|m| m.check.clone()),
+                    pace: meta.and_then(ClipMeta::pace),
+                    pace_off: meta.and_then(|m| pace_off(m, usual_pace)),
+                    words: laid.words,
+                }
+            }
+        })
+        .collect();
+    Some(timeline(chapter, plan, laid.samples, counts, items))
+}
+
+fn timeline(
+    chapter: &Chapter,
+    plan: &Plan,
+    samples: u64,
+    counts: Counts,
+    items: Vec<TimelineItem>,
+) -> Timeline {
+    Timeline {
+        schema: SCHEMA_VERSION,
+        sample_rate: SAMPLE_RATE,
+        chapter: chapter.index,
+        title: chapter.title.clone(),
+        samples,
+        seconds: samples_to_seconds(samples),
+        mix: "mix.wav".to_owned(),
+        peaks: "mix.pk".to_owned(),
+        peak_bucket: audio::PEAK_BUCKET,
+        sound_mix: plan.has_sounds().then(|| "full.wav".to_owned()),
+        counts,
+        items,
+    }
+}
+
 fn assemble(
     chapter: &Chapter,
     plan: &Plan,
@@ -770,6 +974,17 @@ fn assemble(
 ) -> Result<Timeline> {
     let dir = ws.chapter_dir(chapter.index);
     std::fs::create_dir_all(&dir).map_err(|e| Error::io(&dir, e))?;
+    let key = audio_key(chapter, plan, ws, metas);
+    if let Some(timeline) = reuse(chapter, plan, ws, metas, usual, &key) {
+        write_json(&dir.join("timeline.json"), &timeline)?;
+        return Ok(timeline);
+    }
+    // A layout stopped half way must not leave a key that vouches for its files.
+    let key_file = dir.join("audio.json");
+    match std::fs::remove_file(&key_file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(Error::io(&key_file, e)),
+        _ => {}
+    }
     let mut mix = MixWriter::create(&dir.join("mix.wav"))?;
     let mut items = Vec::with_capacity(chapter.items.len());
     let mut counts = Counts::default();
@@ -884,27 +1099,12 @@ fn assemble(
         }
     }
     let samples = mix.finish(&dir.join("mix.pk"))?;
-    let sound_mix = if plan.has_sounds() {
+    if plan.has_sounds() {
         mix_sounds(&dir, samples, &mut items, sounds)?;
-        Some("full.wav".to_owned())
-    } else {
-        None
-    };
-    let timeline = Timeline {
-        schema: SCHEMA_VERSION,
-        sample_rate: SAMPLE_RATE,
-        chapter: chapter.index,
-        title: chapter.title.clone(),
-        samples,
-        seconds: samples_to_seconds(samples),
-        mix: "mix.wav".to_owned(),
-        peaks: "mix.pk".to_owned(),
-        peak_bucket: audio::PEAK_BUCKET,
-        sound_mix,
-        counts,
-        items,
-    };
+    }
+    let timeline = timeline(chapter, plan, samples, counts, items);
     write_json(&dir.join("timeline.json"), &timeline)?;
+    write_json(&key_file, &key)?;
     Ok(timeline)
 }
 
@@ -1676,6 +1876,105 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(third.calls, ["sound: door slams"]);
         assert_eq!(unused_sounds(&changed, &ws).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_chapter_whose_audio_is_unchanged_is_not_mixed_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = "# Eins\n\n[music: calm piano {2s}]\n\nErster Satz hier.\n\n[sfx: door creaks {1s}]\n\nZweiter Satz hier.\n\n# Zwei\n\nDritter Satz hier.\n";
+        let (_, plan, ws) = fixture(tmp.path(), source);
+        render(
+            &plan,
+            &ws,
+            &mut Tone::new(),
+            &RenderOptions::default(),
+            &mut |_| {},
+        )
+        .unwrap();
+        let layout = RenderOptions {
+            synth: false,
+            ..RenderOptions::default()
+        };
+        let files = ["mix.wav", "mix.pk", "full.wav", "timeline.json"];
+        let read = |chapter: usize| -> Vec<(Vec<u8>, std::time::SystemTime)> {
+            files
+                .iter()
+                .map(|name| {
+                    let path = ws.chapter_dir(chapter).join(name);
+                    let changed = std::fs::metadata(&path).unwrap().modified().unwrap();
+                    (std::fs::read(&path).unwrap(), changed)
+                })
+                .collect()
+        };
+        let before = [read(0), read(1)];
+
+        // Laid out again with nothing changed: the same timeline, and the mixes stay the files
+        // they were.
+        render(&plan, &ws, &mut Tone::new(), &layout, &mut |_| {}).unwrap();
+        let after = [read(0), read(1)];
+        for chapter in 0..2 {
+            for (name, (old, new)) in files
+                .iter()
+                .zip(before[chapter].iter().zip(&after[chapter]))
+            {
+                assert_eq!(old.0, new.0, "chapter {chapter} {name}");
+                if *name != "timeline.json" {
+                    assert_eq!(old.1, new.1, "chapter {chapter} {name} was written again");
+                }
+            }
+        }
+
+        // A clip that changes on disk mixes its chapter again, and only that one.
+        let key = &plan.chapters[0].segments().nth(1).unwrap().key;
+        let edge = vec![0_i16; 2400];
+        let mut shorter = edge.clone();
+        shorter.extend((0..9600).map(|i| ((i as f32 * 0.05).sin() * 9000.0) as i16 + 500));
+        shorter.extend(edge);
+        audio::write_wav(&ws.clip(key), &shorter, SAMPLE_RATE).unwrap();
+        render(&plan, &ws, &mut Tone::new(), &layout, &mut |_| {}).unwrap();
+        let changed = [read(0), read(1)];
+        assert_ne!(changed[0][0].0, after[0][0].0, "mix.wav of chapter one");
+        assert_ne!(changed[0][0].1, after[0][0].1);
+        assert_eq!(
+            changed[1][0].1, after[1][0].1,
+            "chapter two was mixed again"
+        );
+        let (mix, _) = audio::read_wav(&ws.chapter_dir(0).join("mix.wav")).unwrap();
+        let text = std::fs::read_to_string(ws.chapter_dir(0).join("timeline.json")).unwrap();
+        let timeline: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(timeline["samples"], mix.len() as u64);
+
+        // A mix that is gone is made again.
+        std::fs::remove_file(ws.chapter_dir(1).join("full.wav")).unwrap();
+        render(&plan, &ws, &mut Tone::new(), &layout, &mut |_| {}).unwrap();
+        assert_eq!(
+            std::fs::read(ws.chapter_dir(1).join("full.wav")).unwrap(),
+            after[1][2].0
+        );
+
+        // Text added in chapter one moves every word after it in the script, but chapter two
+        // sounds the same and keeps its mixes; its timeline points at the new places.
+        let before = read(1);
+        let (_, moved, _) = fixture(
+            tmp.path(),
+            &source.replace("Erster Satz", "Ganz erster Satz"),
+        );
+        render(&moved, &ws, &mut Tone::new(), &layout, &mut |_| {}).unwrap();
+        let now = read(1);
+        for (name, (old, new)) in files.iter().zip(before.iter().zip(&now)).take(3) {
+            assert_eq!(old.1, new.1, "chapter two {name} was written again");
+        }
+        let text = std::fs::read_to_string(ws.chapter_dir(1).join("timeline.json")).unwrap();
+        let timeline: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let word = moved.chapters[1].segments().last().unwrap().tokens[0]
+            .word
+            .unwrap();
+        let segment = timeline["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|i| i["type"] == "segment");
+        assert_eq!(segment.unwrap()["tokens"][0]["word"]["start"], word.start);
     }
 
     #[test]

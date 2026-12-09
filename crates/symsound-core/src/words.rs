@@ -13,7 +13,7 @@
 //! ponytail: words inside one stretch of speech are still placed by their
 //! length; a better aligner can replace `place` without changing the timeline.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::SAMPLE_RATE;
 use crate::plan::Token;
@@ -31,7 +31,7 @@ const PUNCTUATION_BONUS: f64 = 0.25 * SAMPLE_RATE as f64;
 
 /// A word of a segment and where it is spoken, in samples from the start of
 /// the clip.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WordTime {
     /// Index into the tokens of the segment.
     pub token: usize,
