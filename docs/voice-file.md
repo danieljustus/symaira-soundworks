@@ -72,7 +72,7 @@ steps = 10
 | --- | --- |
 | `about` | what the voice is for, in a person's words |
 | `design` | the description the model read when the voice was designed |
-| `[designed]` | traits and model settings it was designed from (`symsound voice design --help`); the same values give the same recording again, so the voice can be designed again and changed |
+| `[designed]` | traits and model settings it was designed from (`symsound voice design --help`); the same values give the same recording again, so the voice can be designed again and changed. The timbre traits `brightness`, `fullness`, `edge` and `presence` came after 0.4.0: a symsound up to 0.4.0 refuses a voice that sets one of them, since it knows no such key |
 
 `ref_text_file` is not allowed in a voice file; the transcript is in `ref_text`.
 

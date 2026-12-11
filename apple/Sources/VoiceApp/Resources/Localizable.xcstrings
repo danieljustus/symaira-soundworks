@@ -651,6 +651,26 @@
         }
       }
     },
+    "Brighter": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heller"
+          }
+        }
+      }
+    },
+    "Brightness": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Helligkeit"
+          }
+        }
+      }
+    },
     "Calmer": {
       "localizations": {
         "de": {
@@ -1261,6 +1281,26 @@
         }
       }
     },
+    "Duller": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dumpfer"
+          }
+        }
+      }
+    },
+    "Edge": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schärfe"
+          }
+        }
+      }
+    },
     "Edit Text": {
       "localizations": {
         "de": {
@@ -1497,6 +1537,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Freier"
+          }
+        }
+      }
+    },
+    "Fuller": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voller"
+          }
+        }
+      }
+    },
+    "Fullness": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fülle"
           }
         }
       }
@@ -2121,6 +2181,16 @@
         }
       }
     },
+    "More Magnetic": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magnetischer"
+          }
+        }
+      }
+    },
     "Much %@": {
       "localizations": {
         "de": {
@@ -2721,6 +2791,16 @@
         }
       }
     },
+    "Plainer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blasser"
+          }
+        }
+      }
+    },
     "Play": {
       "localizations": {
         "de": {
@@ -2867,6 +2947,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Podcast"
+          }
+        }
+      }
+    },
+    "Presence": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausstrahlung"
           }
         }
       }
@@ -3541,6 +3631,16 @@
         }
       }
     },
+    "Sharper": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schärfer"
+          }
+        }
+      }
+    },
     "Short, half a second": {
       "localizations": {
         "de": {
@@ -3607,6 +3707,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Langsamer"
+          }
+        }
+      }
+    },
+    "Softer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weicher"
           }
         }
       }
@@ -4131,6 +4241,16 @@
         }
       }
     },
+    "Thinner": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dünner"
+          }
+        }
+      }
+    },
     "This Chapter": {
       "localizations": {
         "de": {
@@ -4157,6 +4277,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Diese Kopie kann sich nicht selbst aktualisieren. Lade das Release stattdessen von GitHub."
+          }
+        }
+      }
+    },
+    "Timbre": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klangfarbe"
           }
         }
       }
@@ -4617,6 +4747,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wortpositionen sind geschätzt"
+          }
+        }
+      }
+    },
+    "Words from a study of how voices differ (VCTK-RVA). The model may follow some of them only faintly.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Begriffe aus einer Studie dazu, worin sich Stimmen unterscheiden (VCTK-RVA). Manchen davon folgt das Modell womöglich nur schwach."
           }
         }
       }

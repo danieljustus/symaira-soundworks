@@ -289,6 +289,12 @@ public struct VoiceDesign: Codable, Sendable, Equatable, Hashable {
     public var pitch = 0
     public var warmth = 0
     public var texture = 0
+    /// Timbre, in the descriptors of VCTK-RVA: muffled to bright, thin to rich, soft to shrill,
+    /// flat to magnetic.
+    public var brightness = 0
+    public var fullness = 0
+    public var edge = 0
+    public var presence = 0
     public var energy = 0
     public var pace = 0
     /// Free description, added after the traits.
@@ -303,7 +309,8 @@ public struct VoiceDesign: Codable, Sendable, Equatable, Hashable {
     public init() {}
 
     private enum Keys: String, CodingKey {
-        case gender, age, pitch, warmth, texture, energy, pace, describe, variant, strength, steps
+        case gender, age, pitch, warmth, texture, brightness, fullness, edge, presence, energy, pace, describe
+        case variant, strength, steps
     }
 
     public init(from decoder: Decoder) throws {
@@ -313,6 +320,10 @@ public struct VoiceDesign: Codable, Sendable, Equatable, Hashable {
         pitch = try values.decodeIfPresent(Int.self, forKey: .pitch) ?? 0
         warmth = try values.decodeIfPresent(Int.self, forKey: .warmth) ?? 0
         texture = try values.decodeIfPresent(Int.self, forKey: .texture) ?? 0
+        brightness = try values.decodeIfPresent(Int.self, forKey: .brightness) ?? 0
+        fullness = try values.decodeIfPresent(Int.self, forKey: .fullness) ?? 0
+        edge = try values.decodeIfPresent(Int.self, forKey: .edge) ?? 0
+        presence = try values.decodeIfPresent(Int.self, forKey: .presence) ?? 0
         energy = try values.decodeIfPresent(Int.self, forKey: .energy) ?? 0
         pace = try values.decodeIfPresent(Int.self, forKey: .pace) ?? 0
         describe = try values.decodeIfPresent(String.self, forKey: .describe) ?? ""
@@ -321,9 +332,17 @@ public struct VoiceDesign: Codable, Sendable, Equatable, Hashable {
         steps = try values.decodeIfPresent(Int.self, forKey: .steps) ?? 10
     }
 
+    /// Every trait by its option name, in the order of `symsound voice design --help`.
+    private var traits: [(name: String, value: Int)] {
+        [
+            ("pitch", pitch), ("warmth", warmth), ("texture", texture), ("brightness", brightness),
+            ("fullness", fullness), ("edge", edge), ("presence", presence), ("energy", energy), ("pace", pace),
+        ]
+    }
+
     /// Something describes the voice; the tool refuses a design without.
     public var describesAnything: Bool {
-        gender != nil || age != nil || [pitch, warmth, texture, energy, pace].contains { $0 != 0 }
+        gender != nil || age != nil || traits.contains { $0.value != 0 }
             || !describe.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -333,8 +352,7 @@ public struct VoiceDesign: Codable, Sendable, Equatable, Hashable {
         var arguments = [String]()
         if let gender { arguments += ["--gender", gender] }
         if let age { arguments += ["--age", age] }
-        for (name, value) in [("pitch", pitch), ("warmth", warmth), ("texture", texture), ("energy", energy), ("pace", pace)]
-        where value != 0 {
+        for (name, value) in traits where value != 0 {
             arguments.append("--\(name)=\(value)")
         }
         arguments += [

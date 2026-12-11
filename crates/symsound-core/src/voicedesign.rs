@@ -6,6 +6,12 @@
 //! English descriptions most reliably, and the model decides what it makes of them. What it
 //! made is kept as the reference recording of the voice, so the traits matter only while a
 //! voice is designed; they are stored with it to design it again, never hashed into clips.
+//!
+//! Brightness, fullness, edge and presence use the timbre descriptors of VCTK-RVA (Sheng et al.,
+//! "Voice Attribute Editing with Text Prompt", arXiv:2404.08857): 18 words that speech experts
+//! used most for how voices differ. Low is pitch; pure, transparent, coarse, husky and hoarse are
+//! what texture says. The words of the first five traits stay as they were: a voice designed with
+//! them must come out the same when it is designed again.
 
 use serde::{Deserialize, Serialize};
 
@@ -52,6 +58,18 @@ pub struct DesignSettings {
     /// Clear and smooth (-2) to rough (2).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub texture: i8,
+    /// Muffled (-2) to bright (2).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub brightness: i8,
+    /// Thin (-2) to rich and round (2).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fullness: i8,
+    /// Soft (-2) to shrill (2).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub edge: i8,
+    /// Flat (-2) to magnetic (2).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub presence: i8,
     /// Calm (-2) to lively (2).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub energy: i8,
@@ -122,6 +140,10 @@ impl DesignSettings {
             ("pitch", self.pitch),
             ("warmth", self.warmth),
             ("texture", self.texture),
+            ("brightness", self.brightness),
+            ("fullness", self.fullness),
+            ("edge", self.edge),
+            ("presence", self.presence),
             ("energy", self.energy),
             ("pace", self.pace),
         ] {
@@ -211,6 +233,37 @@ impl DesignSettings {
             }
             text.push('.');
         }
+        // A sentence of its own: "A woman, very bright" could be read as clever.
+        let timbre = [
+            pick(
+                self.brightness,
+                ["muffled", "slightly muddy", "bright", "very bright"],
+            ),
+            pick(
+                self.fullness,
+                [
+                    "thin and shriveled",
+                    "thin and slim",
+                    "rich",
+                    "rich and round",
+                ],
+            ),
+            pick(
+                self.edge,
+                ["very soft", "soft", "slightly shrill", "shrill"],
+            ),
+            pick(
+                self.presence,
+                ["very flat and plain", "flat", "magnetic", "very magnetic"],
+            ),
+        ];
+        let timbre: Vec<&str> = timbre.into_iter().flatten().collect();
+        if !timbre.is_empty() {
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(&format!("Voice timbre: {}.", timbre.join(", ")));
+        }
         let free = self
             .describe
             .split_whitespace()
@@ -291,6 +344,51 @@ mod tests {
             DesignSettings::described("älterer Mann, warm").description(),
             "älterer Mann, warm"
         );
+    }
+
+    #[test]
+    fn timbre_traits_use_the_descriptors_and_keep_their_place() {
+        let settings = DesignSettings {
+            gender: Some(Gender::Male),
+            texture: 1,
+            brightness: -2,
+            fullness: 2,
+            edge: -1,
+            presence: 1,
+            pace: 1,
+            ..DesignSettings::usual()
+        };
+        assert_eq!(
+            settings.description(),
+            "A man, slightly husky voice, speaks briskly. Voice timbre: muffled, rich and round, soft, magnetic."
+        );
+        let bright = DesignSettings {
+            brightness: 2,
+            ..DesignSettings::described("Reads the news.")
+        };
+        assert_eq!(
+            bright.description(),
+            "Voice timbre: very bright. Reads the news."
+        );
+        settings.validate().unwrap();
+        // A timbre trait alone describes the voice; out of range is refused by name.
+        DesignSettings {
+            brightness: 1,
+            ..DesignSettings::usual()
+        }
+        .validate()
+        .unwrap();
+        let shrill = DesignSettings {
+            edge: 3,
+            ..DesignSettings::usual()
+        };
+        assert!(shrill.validate().unwrap_err().to_string().contains("edge"));
+        // Stored and read back; a voice.toml from before has none and reads as 0.
+        let text = toml::to_string(&settings).unwrap();
+        assert!(text.contains("brightness = -2"));
+        assert_eq!(toml::from_str::<DesignSettings>(&text).unwrap(), settings);
+        let before: DesignSettings = toml::from_str("pitch = -1\n").unwrap();
+        assert_eq!((before.brightness, before.presence), (0, 0));
     }
 
     #[test]

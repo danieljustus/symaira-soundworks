@@ -44,6 +44,7 @@ struct VoiceDesigner: View {
     @State private var player: AVAudioPlayer?
     @State private var playing: Int?
     @State private var showsModel = false
+    @State private var showsTimbre: Bool
 
     init(editing: VoiceEntry?) {
         self.editing = editing
@@ -53,6 +54,8 @@ struct VoiceDesigner: View {
             design: design, sampleText: editing?.refText ?? "", language: editing?.language ?? "de"))
         _name = State(initialValue: editing?.name ?? "")
         _about = State(initialValue: editing?.about ?? "")
+        _showsTimbre = State(initialValue: [design.brightness, design.fullness, design.edge, design.presence]
+            .contains { $0 != 0 })
     }
 
     private var chosenPreview: DesignPreview? { previews.first { $0.id == chosen } }
@@ -165,6 +168,15 @@ struct VoiceDesigner: View {
             TraitSlider(title: L("Roughness"), low: L("Clearer"), high: L("Rougher"), value: $input.design.texture)
             TraitSlider(title: L("Energy"), low: L("Calmer"), high: L("Livelier"), value: $input.design.energy)
             TraitSlider(title: L("Pace"), low: L("Slower"), high: L("Faster"), value: $input.design.pace)
+            DisclosureGroup(L("Timbre"), isExpanded: $showsTimbre) {
+                TraitSlider(title: L("Brightness"), low: L("Duller"), high: L("Brighter"), value: $input.design.brightness)
+                TraitSlider(title: L("Fullness"), low: L("Thinner"), high: L("Fuller"), value: $input.design.fullness)
+                TraitSlider(title: L("Edge"), low: L("Softer"), high: L("Sharper"), value: $input.design.edge)
+                TraitSlider(title: L("Presence"), low: L("Plainer"), high: L("More Magnetic"), value: $input.design.presence)
+                Text(L("Words from a study of how voices differ (VCTK-RVA). The model may follow some of them only faintly."))
+                    .symairaText(.caption)
+                    .foregroundStyle(SymairaTokens.ink3)
+            }
         } header: {
             Text(L("Sound"))
         } footer: {

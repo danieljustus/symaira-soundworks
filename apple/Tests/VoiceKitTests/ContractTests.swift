@@ -278,6 +278,21 @@ private struct VoiceList: Decodable { var voices: [VoiceEntry] }
     ])
 }
 
+@Test func timbreTraitsAloneDescribeAVoiceAndGoBackInOrder() throws {
+    var design = VoiceDesign()
+    design.presence = 2
+    design.brightness = -1
+    #expect(design.describesAnything)
+    #expect(design.arguments == [
+        "--brightness=-1", "--presence=2", "--variant", "1", "--strength", "2.00", "--steps", "10",
+    ])
+    let stored = try JSONDecoder.symsound.decode(
+        VoiceDesign.self, from: Data(#"{"fullness": 2, "edge": -2, "variant": 1}"#.utf8))
+    #expect(stored.fullness == 2)
+    #expect(stored.edge == -2)
+    #expect(stored.brightness == 0)
+}
+
 @Test func draftsOfBothKindsAreRead() throws {
     let designed = try JSONDecoder.symsound.decode(VoiceDraft.self, from: fixture("voice-design-draft.json"))
     #expect(designed.description?.hasPrefix("A middle-aged woman, deep voice") == true)
