@@ -12,7 +12,7 @@ let package = Package(
         .library(name: "VoiceApp", targets: ["VoiceApp"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/danieljustus/symaira-corekit.git", exact: "0.29.0")
+        .package(url: "https://github.com/danieljustus/symaira-corekit.git", exact: "0.31.2")
     ],
     targets: [
         .target(
