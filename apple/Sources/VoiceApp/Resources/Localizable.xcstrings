@@ -651,26 +651,6 @@
         }
       }
     },
-    "Brighter": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Heller"
-          }
-        }
-      }
-    },
-    "Brightness": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Helligkeit"
-          }
-        }
-      }
-    },
     "Calmer": {
       "localizations": {
         "de": {
@@ -947,6 +927,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gewählt"
+          }
+        }
+      }
+    },
+    "Clarity": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klarheit"
+          }
+        }
+      }
+    },
+    "Clarity, fullness and edge filter the sound of the preview. Presence is a word the model reads; it may follow it only faintly.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klarheit, Fülle und Schärfe filtern den Klang der Vorschau. Ausstrahlung ist ein Wort, das das Modell liest; ihm folgt es womöglich nur schwach."
           }
         }
       }
@@ -3711,6 +3711,16 @@
         }
       }
     },
+    "Smoother": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glatter"
+          }
+        }
+      }
+    },
     "Softer": {
       "localizations": {
         "de": {
@@ -4747,16 +4757,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wortpositionen sind geschätzt"
-          }
-        }
-      }
-    },
-    "Words from a study of how voices differ (VCTK-RVA). The model may follow some of them only faintly.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Begriffe aus einer Studie dazu, worin sich Stimmen unterscheiden (VCTK-RVA). Manchen davon folgt das Modell womöglich nur schwach."
           }
         }
       }

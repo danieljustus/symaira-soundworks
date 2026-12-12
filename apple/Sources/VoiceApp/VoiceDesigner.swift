@@ -165,15 +165,15 @@ struct VoiceDesigner: View {
         Section {
             TraitSlider(title: L("Pitch"), low: L("Deeper"), high: L("Higher"), value: $input.design.pitch)
             TraitSlider(title: L("Warmth"), low: L("Cooler"), high: L("Warmer"), value: $input.design.warmth)
-            TraitSlider(title: L("Roughness"), low: L("Clearer"), high: L("Rougher"), value: $input.design.texture)
+            TraitSlider(title: L("Roughness"), low: L("Smoother"), high: L("Rougher"), value: $input.design.texture)
             TraitSlider(title: L("Energy"), low: L("Calmer"), high: L("Livelier"), value: $input.design.energy)
             TraitSlider(title: L("Pace"), low: L("Slower"), high: L("Faster"), value: $input.design.pace)
             DisclosureGroup(L("Timbre"), isExpanded: $showsTimbre) {
-                TraitSlider(title: L("Brightness"), low: L("Duller"), high: L("Brighter"), value: $input.design.brightness)
+                TraitSlider(title: L("Clarity"), low: L("Duller"), high: L("Clearer"), value: $input.design.brightness)
                 TraitSlider(title: L("Fullness"), low: L("Thinner"), high: L("Fuller"), value: $input.design.fullness)
                 TraitSlider(title: L("Edge"), low: L("Softer"), high: L("Sharper"), value: $input.design.edge)
                 TraitSlider(title: L("Presence"), low: L("Plainer"), high: L("More Magnetic"), value: $input.design.presence)
-                Text(L("Words from a study of how voices differ (VCTK-RVA). The model may follow some of them only faintly."))
+                Text(L("Clarity, fullness and edge filter the sound of the preview. Presence is a word the model reads; it may follow it only faintly."))
                     .symairaText(.caption)
                     .foregroundStyle(SymairaTokens.ink3)
             }

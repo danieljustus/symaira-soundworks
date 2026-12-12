@@ -289,8 +289,8 @@ public struct VoiceDesign: Codable, Sendable, Equatable, Hashable {
     public var pitch = 0
     public var warmth = 0
     public var texture = 0
-    /// Timbre, in the descriptors of VCTK-RVA: muffled to bright, thin to rich, soft to shrill,
-    /// flat to magnetic.
+    /// Timbre after the descriptors of VCTK-RVA. Brightness (muffled to clear), fullness (thin to
+    /// full) and edge (soft to sharp) filter the recording; presence (flat to magnetic) is a word.
     public var brightness = 0
     public var fullness = 0
     public var edge = 0
@@ -332,6 +332,9 @@ public struct VoiceDesign: Codable, Sendable, Equatable, Hashable {
         steps = try values.decodeIfPresent(Int.self, forKey: .steps) ?? 10
     }
 
+    /// Traits the tool applies as a filter to the recording; alone they give the model nothing to read.
+    private static let filters: Set<String> = ["brightness", "fullness", "edge"]
+
     /// Every trait by its option name, in the order of `symsound voice design --help`.
     private var traits: [(name: String, value: Int)] {
         [
@@ -340,9 +343,9 @@ public struct VoiceDesign: Codable, Sendable, Equatable, Hashable {
         ]
     }
 
-    /// Something describes the voice; the tool refuses a design without.
+    /// Something the model reads describes the voice; the tool refuses a design without.
     public var describesAnything: Bool {
-        gender != nil || age != nil || traits.contains { $0.value != 0 }
+        gender != nil || age != nil || traits.contains { $0.value != 0 && !Self.filters.contains($0.name) }
             || !describe.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 

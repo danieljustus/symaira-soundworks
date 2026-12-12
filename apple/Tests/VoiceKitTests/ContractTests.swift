@@ -278,10 +278,11 @@ private struct VoiceList: Decodable { var voices: [VoiceEntry] }
     ])
 }
 
-@Test func timbreTraitsAloneDescribeAVoiceAndGoBackInOrder() throws {
+@Test func filterTraitsNeedSomethingToReadAndGoBackInOrder() throws {
     var design = VoiceDesign()
-    design.presence = 2
     design.brightness = -1
+    #expect(!design.describesAnything)
+    design.presence = 2
     #expect(design.describesAnything)
     #expect(design.arguments == [
         "--brightness=-1", "--presence=2", "--variant", "1", "--strength", "2.00", "--steps", "10",

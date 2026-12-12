@@ -192,8 +192,9 @@ minutes per file; the export says when the script does not meet that (`pause: st
 
 **Voices** lists the library and plays a sample of each voice. **Generate Voice…** (⌥⌘N)
 designs a new one: gender and age, five sliders (pitch, warmth, roughness, energy, pace), four
-more folded away under Timbre (brightness, fullness, edge, presence), a free description, the variant and, folded away, how strictly the model follows the description
-and how many steps it takes. Each preview takes about 20 seconds; previews stay in a list to
+more folded away under Timbre (clarity, fullness, edge, presence), a free description, the
+variant and, folded away, how strictly the model follows the description and how many steps it
+takes. Each preview takes about 20 seconds; previews stay in a list to
 compare, and choosing one sets the controls back to how it was made. **Save Voice** keeps the
 chosen preview exactly as it was heard. **Clone Voice…** transcribes a recording on the Mac, lets
 the transcript be corrected, speaks a sentence of your own with the clone, and saves it.
@@ -208,15 +209,19 @@ listen to before it is kept. A designed voice is made from traits that become th
 model reads (VoxCPM2 takes a description, not a pitch or an age; English words, because it follows
 English best): `--gender female|male`, `--age child|young|adult|middle|old`, and from -2 to 2
 `--pitch` (deep to high), `--warmth`, `--texture` (clear to rough), `--energy` (calm to lively)
-and `--pace`, plus free text. The timbre traits `--brightness` (muffled to bright), `--fullness`
-(thin to rich and round), `--edge` (soft to shrill) and `--presence` (flat to magnetic) use the 18
-descriptors speech experts used most for how voices differ, from the VCTK-RVA dataset
-([arXiv:2404.08857](https://arxiv.org/abs/2404.08857)); low is what `--pitch` says, and pure,
-transparent, coarse, husky and hoarse are what `--texture` says. They become a sentence of their
-own, `Voice timbre: muffled, rich and round.`, since "a woman, very bright" may read as clever.
-How far the model follows them is open: on 11 December 2026 `--brightness` -2 and 2 did not move
-the spectral centroid of a woman's voice in a consistent direction (variants 1 and 2, strength 2
-and 3); the variant changed it more than the word. `--variant` picks another voice for the same description,
+and `--pace`, plus free text. The timbre traits follow the 18 descriptors speech experts used most
+for how voices differ, from the VCTK-RVA dataset ([arXiv:2404.08857](https://arxiv.org/abs/2404.08857));
+low is what `--pitch` says, and pure, transparent, coarse, husky and hoarse are what `--texture`
+says. `--brightness` (muffled to clear, a high shelf at 3 kHz, -12 to +8 dB), `--fullness` (thin
+to full, a low shelf at 250 Hz, -12 to +6 dB) and `--edge` (soft to sharp, a peak at 2.5 kHz, -8
+to +8 dB) filter the recording the model made, at the same loudness; `--presence` (flat to
+magnetic) is a word the model reads. Filters, because words did not work: on 11 December 2026
+"muffled" against "bright", and two longer phrases, moved neither the spectral centroid nor the
+energy above 3 kHz in one direction over three variants, and "dark" lowered the pitch instead. A
+clone keeps a filter on its reference: the energy above 3 kHz was -34.7, -19.9 and -13.7 dB in a
+muffled, plain and brightened reference, and -37.9, -21.7 and -17.2 dB in a new sentence each
+clone spoke. A filter alone gives the model nothing to read, so it needs another trait or a
+description. `--variant` picks another voice for the same description,
 `--strength` (1 to 3) how strictly the model follows it, `--steps` (4 to 30) how long it works.
 The same settings give the same recording, bit for bit: measured twice on 24 November 2026. The
 recording is the voice from then on; the traits are kept in `voice.toml` under `[designed]` to

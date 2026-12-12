@@ -76,16 +76,16 @@ struct TraitArgs {
     /// Clear (-2) to rough (2)
     #[arg(long, allow_negative_numbers = true)]
     texture: Option<i8>,
-    /// Muffled (-2) to bright (2)
+    /// Muffled (-2) to clear (2): filters the highs of the recording
     #[arg(long, allow_negative_numbers = true)]
     brightness: Option<i8>,
-    /// Thin (-2) to rich and round (2)
+    /// Thin (-2) to full (2): filters the lows of the recording
     #[arg(long, allow_negative_numbers = true)]
     fullness: Option<i8>,
-    /// Soft (-2) to shrill (2)
+    /// Soft (-2) to sharp (2): filters the presence band (2.5 kHz) of the recording
     #[arg(long, allow_negative_numbers = true)]
     edge: Option<i8>,
-    /// Flat (-2) to magnetic (2)
+    /// Flat (-2) to magnetic (2): a word the model reads
     #[arg(long, allow_negative_numbers = true)]
     presence: Option<i8>,
     /// Calm (-2) to lively (2)
@@ -319,8 +319,15 @@ fn design_draft(
     let config = Config::load()?;
     let mut engine = crate::engine(&config)?;
     engine.design(&description, settings, &sample, language, &target)?;
-    audio::normalize_clip(&target)?;
+    let made = audio::normalize_clip(&target)?;
     drop(engine);
+    if settings.shapes_sound() {
+        audio::write_wav(
+            &target,
+            &settings.shape(&made, symsound_core::SAMPLE_RATE),
+            symsound_core::SAMPLE_RATE,
+        )?;
+    }
     let mut notes = Vec::new();
     // Listening runs in its own worker; see `Studio` for the reason.
     if check
