@@ -306,6 +306,12 @@ public final class UpdateModel {
             L("The downloaded disk image does not match its published checksum.")
         case .cosignVerificationFailed, .cosignVerificationFailedDiagnostic:
             L("The release signature could not be verified. Check that cosign is installed or download from GitHub.")
+        // The command of a timeout starts with the tool's name; the whole line holds temporary
+        // paths, so it is not shown.
+        case .subprocessTimeout(let command) where command.hasPrefix("cosign "):
+            L("The release signature could not be verified. Check that cosign is installed or download from GitHub.")
+        case .subprocessTimeout:
+            L("The update took too long and was stopped. Try again or download the release from GitHub.")
         case .applicationsNotWritable:
             L("The Applications folder is not writable for this account.")
         case .unsupportedInstallMethod(.homebrew, _):

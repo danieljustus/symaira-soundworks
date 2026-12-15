@@ -291,3 +291,12 @@ private func makeChecker(payload: Data = releaseJSON(), statusCode: Int = 200) -
     #expect(!accepts("https://github.com/danieljustus/symaira-soundworks/.github/workflows/ci.yml@refs/tags/v0.5.0"))
     #expect(!accepts("x" + workflow + "@refs/tags/v0.5.0"))
 }
+
+@MainActor
+@Test func aTimeoutSaysWhatToDoWithoutShowingTheCommand() {
+    let cosign = UpdateModel.describe(.subprocessTimeout("cosign verify-blob --certificate /tmp/x/certificate.pem"))
+    #expect(cosign == L("The release signature could not be verified. Check that cosign is installed or download from GitHub."))
+    let copy = UpdateModel.describe(.subprocessTimeout("ditto /tmp/x/Symaira Soundworks.app"))
+    #expect(copy == L("The update took too long and was stopped. Try again or download the release from GitHub."))
+    #expect(!copy.contains("/tmp"))
+}

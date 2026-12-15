@@ -4441,6 +4441,16 @@
         }
       }
     },
+    "The update took too long and was stopped. Try again or download the release from GitHub.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Aktualisierung hat zu lange gedauert und wurde abgebrochen. Versuche es erneut oder lade das Release von GitHub."
+          }
+        }
+      }
+    },
     "The voice for everything without a speaker.": {
       "localizations": {
         "de": {
