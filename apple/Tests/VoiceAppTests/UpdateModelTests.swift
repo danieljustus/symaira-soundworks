@@ -226,7 +226,7 @@ private func makeChecker(payload: Data = releaseJSON(), statusCode: Int = 200) -
 
     await model.install(release)
     #expect(!flag.called)
-    #expect(model.installError?.contains("brew upgrade --cask symaira-soundworks") == true)
+    #expect(model.installError?.contains("brew upgrade --cask symsoundworks") == true)
 }
 
 @MainActor

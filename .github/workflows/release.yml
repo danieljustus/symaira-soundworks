@@ -1,8 +1,8 @@
 name: Release Checksums and Signature
 
-# Generates checksums.txt for the published disk image and signs it keyless
-# with Cosign so in-app updates (SymairaUpdateCheck) can verify both the
-# SHA-256 digest and the GitHub Actions OIDC signature.
+# Generates checksums.txt for the published disk image and command-line archive
+# and signs it keyless with Cosign so in-app updates (SymairaUpdateCheck) can
+# verify both the SHA-256 digest and the GitHub Actions OIDC signature.
 
 on:
   release:
@@ -42,7 +42,7 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Download release disk image
+      - name: Download release disk image and command-line archive
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
@@ -53,6 +53,7 @@ jobs:
             if gh release download "$RELEASE_TAG" \
               --repo "${{ github.repository }}" \
               --pattern 'Symaira-Soundworks-*.dmg' \
+              --pattern 'symsound-*-macos-arm64.tar.gz' \
               --dir dist --clobber; then
               if ls dist/Symaira-Soundworks-*.dmg >/dev/null 2>&1; then
                 break
@@ -68,7 +69,8 @@ jobs:
       - name: Generate checksums.txt
         run: |
           set -euo pipefail
-          (cd dist && sha256sum Symaira-Soundworks-*.dmg > checksums.txt)
+          # The command-line archive exists from v0.5.0 on; older releases have the disk image only.
+          (cd dist && sha256sum Symaira-Soundworks-*.dmg $(ls symsound-*-macos-arm64.tar.gz 2>/dev/null) > checksums.txt)
           cat dist/checksums.txt
 
       - name: Install Cosign

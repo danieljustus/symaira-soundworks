@@ -23,17 +23,28 @@ track: every pause and every stressed word can be found, heard and changed.
 - **German first, English second.**
 - **macOS on Apple silicon** for now.
 
-**Status:** early development. Versions are git tags (`v0.4.0`, …). A release carries a signed and
-notarized disk image with the app, `symsound` and the model worker; there is no Homebrew package.
+**Status:** early development. Versions are git tags (`v0.5.0`, …). A release carries a signed and
+notarized disk image with the app, `symsound` and the model worker, and the same `symsound` and
+worker as an archive for Homebrew.
 
 ## Install
 
-From a release: open `Symaira-Soundworks-X.Y.Z.dmg` and drag the app into Applications. The app
-brings `symsound` and the model worker. To use the command line in a terminal as well:
+With [Homebrew](https://brew.sh), from the tap `danieljustus/tap`:
+
+```sh
+brew install --cask danieljustus/tap/symsoundworks   # the app, and `symsound` linked from it
+brew install danieljustus/tap/symsound               # or the command line alone
+symsound doctor  # says what is in place and what is missing
+```
+
+Install one of the two: both link `symsound`. The app sees that Homebrew installed it and leaves
+updates to `brew upgrade`.
+
+From a release without Homebrew: open `Symaira-Soundworks-X.Y.Z.dmg` and drag the app into
+Applications. To use its `symsound` in a terminal as well:
 
 ```sh
 ln -s "/Applications/Symaira Soundworks.app/Contents/Resources/symsound" ~/.local/bin/symsound
-symsound doctor  # says what is in place and what is missing
 ```
 
 FFmpeg is needed for chapter marks, MP3 and M4B (`brew install ffmpeg`).

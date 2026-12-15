@@ -1,7 +1,12 @@
 #!/bin/sh
-# Packs the app with symsound and its model worker into a signed, notarized disk image.
+# Packs the app with symsound and its model worker into a signed, notarized disk image, and the
+# same signed symsound and worker into an archive for the Homebrew formula.
 #
 # usage: package-dmg.sh <app> <symsound binary> <engine build directory> <output directory>
+#
+# Layout of the archive (symsound finds the worker in ../libexec/symsound):
+#   bin/symsound
+#   libexec/symsound/symsound-engine   plus the *.bundle directories
 #
 # Layout inside the app (CoreKit's BinaryLocator finds a tool in Contents/Resources, and
 # symsound finds the worker next to itself):
@@ -41,6 +46,7 @@ version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app_i
 stage="$out/stage"
 app="$stage/$name.app"
 dmg="$out/$(echo "$name" | tr ' ' '-')-$version.dmg"
+cli_archive="$out/symsound-$version-macos-arm64.tar.gz"
 
 rm -rf "$stage"
 mkdir -p "$stage"
@@ -101,5 +107,22 @@ if [ "$notarize" = 1 ]; then
     xcrun stapler validate "$dmg"
     spctl --assess --type execute --verbose=2 "$app"
 fi
-(cd "$out" && shasum -a 256 "$(basename "$dmg")" > "$(basename "$dmg").sha256" && cp "$(basename "$dmg").sha256" checksums.txt)
+
+# The command line alone, from the files signed (and notarized with the app) above: the same bytes,
+# so Apple already knows them.
+tree="$out/cli-root"
+rm -rf "$tree" "$cli_archive"
+mkdir -p "$tree/bin" "$tree/libexec/symsound"
+ditto "$res/symsound" "$tree/bin/symsound"
+ditto "$res/symsound-engine" "$tree/libexec/symsound/symsound-engine"
+for bundle in "$engine_dir"/*.bundle; do
+    ditto "$res/$(basename "$bundle")" "$tree/libexec/symsound/$(basename "$bundle")"
+done
+codesign --verify --strict "$tree/bin/symsound" "$tree/libexec/symsound/symsound-engine"
+COPYFILE_DISABLE=1 tar -C "$tree" -czf "$cli_archive" bin libexec
+rm -rf "$tree"
+
+(cd "$out" && shasum -a 256 "$(basename "$dmg")" > "$(basename "$dmg").sha256" \
+    && shasum -a 256 "$(basename "$dmg")" "$(basename "$cli_archive")" > checksums.txt)
 echo "built $dmg"
+echo "built $cli_archive"

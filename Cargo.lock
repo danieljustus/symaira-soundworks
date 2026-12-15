@@ -1420,7 +1420,7 @@ dependencies = [
 
 [[package]]
 name = "symsound"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "clap",
  "serde",
@@ -1432,7 +1432,7 @@ dependencies = [
 
 [[package]]
 name = "symsound-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "hex",
  "hound",

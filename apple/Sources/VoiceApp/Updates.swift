@@ -11,7 +11,8 @@ enum SoundworksUpdatePolicy {
     static let owner = "danieljustus"
     static let repo = "symaira-soundworks"
     static let binaryName = "symaira-soundworks"
-    static let caskToken = "symaira-soundworks"
+    /// The token of the cask in danieljustus/tap (`Casks/symsoundworks.rb`).
+    static let caskToken = "symsoundworks"
     static let preferencePrefix = "com.symaira.soundworks"
     static let skippedTagKey = "com.symaira.soundworks.updateSkippedTag"
     static let brewUpgradeCommand = "brew upgrade --cask \(caskToken)"

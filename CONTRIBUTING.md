@@ -19,6 +19,19 @@ make install       # symsound and the worker under ~/.local
 Build output goes to `build/`; `make BUILDS=/some/dir …` puts it elsewhere. The models are
 downloaded on first use (see the README for sizes).
 
+## Releases
+
+A release is built on a Mac with the Developer ID certificate and an App Store Connect API key:
+
+1. Set the version in `Cargo.toml` (twice), `Cargo.lock` and `MARKETING_VERSION` in
+   `apple/project.yml`; commit, tag `vX.Y.Z`, push both.
+2. `make dmg` with `NOTARY_KEY`, `NOTARY_KEY_ID` and `NOTARY_ISSUER` set: it writes the notarized
+   `Symaira-Soundworks-X.Y.Z.dmg` and `symsound-X.Y.Z-macos-arm64.tar.gz` to `$(BUILDS)/dmg`.
+3. `gh release create vX.Y.Z` with both files. The `Release Checksums and Signature` workflow
+   then writes and signs `checksums.txt`.
+4. `scripts/homebrew-tap.sh X.Y.Z` opens the pull request for the formula `symsound` and the cask
+   `symsoundworks` in `danieljustus/homebrew-tap`; it merges when the tap's check passes.
+
 ## Before you change code
 
 Read [AGENTS.md](AGENTS.md). It is short and names the rules that are easy to get wrong, among
