@@ -90,15 +90,18 @@ struct VoicesPage: View {
                         .symairaText(.body)
                         .foregroundStyle(SymairaTokens.ink)
                 }
-                Text(voice.design ?? voice.description)
-                    .symairaText(voice.about == nil ? .body : .caption)
-                    .foregroundStyle(voice.about == nil ? SymairaTokens.ink2 : SymairaTokens.ink3)
-                if voice.design != nil, voice.about == nil {
-                    Text(voice.description)
+                if let line = VoiceText.line(voice.kind) {
+                    Text(line)
+                        .symairaText(voice.about == nil ? .body : .caption)
+                        .foregroundStyle(voice.about == nil ? SymairaTokens.ink2 : SymairaTokens.ink3)
+                }
+                if let design = voice.design, !design.isEmpty {
+                    Text(design)
                         .symairaText(.caption)
                         .foregroundStyle(SymairaTokens.ink3)
                 }
             }
+            .help(voice.description)
             Spacer()
             Button(speaking == voice.name ? L("Speaking…") : L("Play Sample")) { play(voice) }
                 .symairaButtonStyle(.secondary)
@@ -171,6 +174,16 @@ enum VoiceText {
         case "designed": L("Generated")
         case "cloned": L("Cloned")
         case "cloud": L("Cloud")
+        default: nil
+        }
+    }
+
+    /// Main line of a voice card: how the voice was made, in the words of the interface.
+    static func line(_ kind: String?) -> String? {
+        switch kind {
+        case "designed": L("Generated from a description")
+        case "cloned": L("Cloned from a recording")
+        case "cloud": L("Provided by a cloud service")
         default: nil
         }
     }

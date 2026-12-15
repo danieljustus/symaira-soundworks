@@ -539,6 +539,45 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
     #expect(SettingsView.label(old) == L("Optional"))
 }
 
+@Test func setupRowsUseLocalisedTitlesAndOfferAppActions() {
+    #expect(SettingsView.title("config") == L("Configuration"))
+    #expect(SettingsView.title("engine") == L("Voice Worker"))
+    #expect(SettingsView.title("model: voice") == L("Voice Model"))
+    #expect(SettingsView.title("model: listener") == L("Listener"))
+    #expect(SettingsView.title("model: aligner") == L("Aligner"))
+    #expect(SettingsView.title("model: sound") == L("Sound Model"))
+    #expect(SettingsView.title("tool") == L("Audio Tool"))
+    #expect(SettingsView.title("voices") == L("Voices"))
+    #expect(SettingsView.title("provider") == L("Provider"))
+    #expect(SettingsView.title("llm") == L("Language Model"))
+    // A name the app does not know stays as the tool wrote it.
+    #expect(SettingsView.title("mystery") == "mystery")
+
+    let empty = DoctorFinding(
+        name: "voices", state: "warn", detail: "the voice library is empty",
+        hint: "symsound voice add <name> --ref recording.wav", optional: false)
+    #expect(SettingsView.showsOpenVoices(empty))
+    #expect(SettingsView.hint(empty) == nil)
+    let ready = DoctorFinding(name: "voices", state: "ok", detail: "1 (anna), default: anna", hint: nil, optional: false)
+    #expect(!SettingsView.showsOpenVoices(ready))
+    let noDefault = DoctorFinding(
+        name: "voices", state: "warn", detail: "2 (anna, lukas), default: none",
+        hint: "set [defaults] voice in the configuration to speak without --voice", optional: false)
+    #expect(!SettingsView.showsOpenVoices(noDefault))
+    #expect(SettingsView.hint(noDefault) == noDefault.hint)
+    let config = DoctorFinding(name: "config", state: "fail", detail: "bad", hint: "fix or remove the file", optional: false)
+    #expect(!SettingsView.showsOpenVoices(config))
+    #expect(SettingsView.hint(config) == "fix or remove the file")
+}
+
+@Test func voiceCardsNameHowTheVoiceWasMade() {
+    #expect(VoiceText.line("designed") == L("Generated from a description"))
+    #expect(VoiceText.line("cloned") == L("Cloned from a recording"))
+    #expect(VoiceText.line("cloud") == L("Provided by a cloud service"))
+    #expect(VoiceText.line("other") == nil)
+    #expect(VoiceText.line(nil) == nil)
+}
+
 @MainActor
 @Test func typingIsSavedOnItsOwnWithoutReportingAFailure() async throws {
     let stage = try Stage()

@@ -3,7 +3,8 @@
 
 The app looks texts up with L("..."); the catalog is
 apple/Sources/VoiceApp/Resources/Localizable.xcstrings. A text without an entry would show in
-English in a German interface, an entry without a text is dead weight. Exits 1 on either.
+English in a German interface, an entry without a text is dead weight, and German ellipses
+must keep the space before the character ("Sichern unter …"). Exits 1 on any of them.
 """
 import json
 import pathlib
@@ -26,5 +27,9 @@ for key in sorted(used & translated):
     german = catalog[key]["localizations"]["de"]["stringUnit"]["value"]
     if re.findall(r"%[@d]", key) != re.findall(r"%[@d]", german):
         problems.append(f"placeholders differ: {key}")
+    if re.search(r"(?<! )…", german):
+        problems.append(f"ellipsis without space before it: {key}")
+    if "..." in german:
+        problems.append(f"three dots instead of an ellipsis: {key}")
 print("\n".join(problems) if problems else f"{len(used)} texts, all translated")
 sys.exit(1 if problems else 0)

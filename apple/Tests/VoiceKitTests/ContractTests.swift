@@ -241,10 +241,21 @@ private func soundTimeline() throws -> Timeline {
     #expect(SoundChange(description: "x", remove: true).arguments == ["--remove"])
 }
 
-// voices.json, voice-design-draft.json and voice-clone-draft.json are what `symsound voice list`,
-// `voice design` and `voice clone` printed on 24 November 2026 with VoxCPM2.
+// voices.json, voices-cloned.json, voice-design-draft.json and voice-clone-draft.json are what
+// `symsound voice list`, `voice design` and `voice clone` printed on 24 November 2026 and
+// 15 December 2026 with VoxCPM2.
 
 private struct VoiceList: Decodable { var voices: [VoiceEntry] }
+
+@Test func aClonedVoiceComesBackWithItsKind() throws {
+    let voices = try JSONDecoder.symsound.decode(VoiceList.self, from: fixture("voices-cloned.json")).voices
+    let voice = try #require(voices.first { $0.name == "anna" })
+    #expect(voice.kind == "cloned")
+    #expect(voice.description == "voxcpm2, reference with transcript")
+    #expect(voice.about == "Teststimme")
+    #expect(voice.language == "de")
+    #expect(voice.design == nil)
+}
 
 @Test func aDesignedVoiceComesBackWithItsTraits() throws {
     let voices = try JSONDecoder.symsound.decode(VoiceList.self, from: fixture("voices.json")).voices

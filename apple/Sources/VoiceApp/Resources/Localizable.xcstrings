@@ -511,6 +511,16 @@
         }
       }
     },
+    "Aligner": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wortausrichtung"
+          }
+        }
+      }
+    },
     "All": {
       "localizations": {
         "de": {
@@ -607,6 +617,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Audio"
+          }
+        }
+      }
+    },
+    "Audio Tool": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audiowerkzeug"
           }
         }
       }
@@ -806,7 +826,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suche nach Updates…"
+            "value": "Suche nach Updates …"
           }
         }
       }
@@ -816,7 +836,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Einrichtung wird geprüft…"
+            "value": "Einrichtung wird geprüft …"
           }
         }
       }
@@ -836,7 +856,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Andere wählen…"
+            "value": "Andere wählen …"
           }
         }
       }
@@ -856,7 +876,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dokument wählen…"
+            "value": "Dokument wählen …"
           }
         }
       }
@@ -886,7 +906,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aufnahme wählen…"
+            "value": "Aufnahme wählen …"
           }
         }
       }
@@ -1066,7 +1086,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stimme klonen…"
+            "value": "Stimme klonen …"
           }
         }
       }
@@ -1077,6 +1097,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Geklont"
+          }
+        }
+      }
+    },
+    "Cloned from a recording": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus einer Aufnahme geklont"
           }
         }
       }
@@ -1107,6 +1137,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kommandozeilenwerkzeug nicht gefunden"
+          }
+        }
+      }
+    },
+    "Configuration": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konfiguration"
           }
         }
       }
@@ -1166,7 +1206,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Skript wird erstellt…"
+            "value": "Skript wird erstellt …"
           }
         }
       }
@@ -1296,7 +1336,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Update wird geladen und geprüft…"
+            "value": "Update wird geladen und geprüft …"
           }
         }
       }
@@ -1626,7 +1666,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Neu generieren…"
+            "value": "Neu generieren …"
           }
         }
       }
@@ -1646,7 +1686,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stimme generieren…"
+            "value": "Stimme generieren …"
           }
         }
       }
@@ -1667,6 +1707,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Generiert"
+          }
+        }
+      }
+    },
+    "Generated from a description": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus einer Beschreibung generiert"
           }
         }
       }
@@ -1796,7 +1846,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stimme importieren…"
+            "value": "Stimme importieren …"
           }
         }
       }
@@ -1806,7 +1856,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importiere…"
+            "value": "Importiere …"
           }
         }
       }
@@ -2011,6 +2061,16 @@
         }
       }
     },
+    "Listener": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuhörer"
+          }
+        }
+      }
+    },
     "Livelier": {
       "localizations": {
         "de": {
@@ -2026,7 +2086,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stimmen werden geladen…"
+            "value": "Stimmen werden geladen …"
           }
         }
       }
@@ -2136,7 +2196,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erzeuge Vorschau…"
+            "value": "Erzeuge Vorschau …"
           }
         }
       }
@@ -2146,7 +2206,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erzeuge Vorschau, etwa 20 Sekunden…"
+            "value": "Erzeuge Vorschau, etwa 20 Sekunden …"
           }
         }
       }
@@ -2696,7 +2756,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Skript öffnen…"
+            "value": "Skript öffnen …"
           }
         }
       }
@@ -3131,6 +3191,26 @@
         }
       }
     },
+    "Provided by a cloud service": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von einem Cloud-Dienst bereitgestellt"
+          }
+        }
+      }
+    },
+    "Provider": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anbieter"
+          }
+        }
+      }
+    },
     "Purpose": {
       "localizations": {
         "de": {
@@ -3146,7 +3226,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kapitel wird gelesen…"
+            "value": "Kapitel wird gelesen …"
           }
         }
       }
@@ -3156,7 +3236,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Skript wird gelesen…"
+            "value": "Skript wird gelesen …"
           }
         }
       }
@@ -3166,7 +3246,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dokument wird gelesen und das Sprachmodell befragt…"
+            "value": "Dokument wird gelesen und das Sprachmodell befragt …"
           }
         }
       }
@@ -3176,7 +3256,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dokument wird gelesen…"
+            "value": "Dokument wird gelesen …"
           }
         }
       }
@@ -3286,7 +3366,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Entfernen…"
+            "value": "Entfernen …"
           }
         }
       }
@@ -3356,7 +3436,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rendern…"
+            "value": "Rendern …"
           }
         }
       }
@@ -3506,7 +3586,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Speichere Stimme…"
+            "value": "Speichere Stimme …"
           }
         }
       }
@@ -3861,6 +3941,16 @@
         }
       }
     },
+    "Sound Model": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klangmodell"
+          }
+        }
+      }
+    },
     "Sounds without audio: %d. Check Setup in Settings, then render again.": {
       "localizations": {
         "de": {
@@ -3926,7 +4016,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spricht…"
+            "value": "Spricht …"
           }
         }
       }
@@ -3986,7 +4076,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stimmmodell wird gestartet…"
+            "value": "Stimmmodell wird gestartet …"
           }
         }
       }
@@ -4446,7 +4536,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Transkribiere die Aufnahme auf diesem Mac…"
+            "value": "Transkribiere die Aufnahme auf diesem Mac …"
           }
         }
       }
@@ -4757,6 +4847,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stimmdatei"
+          }
+        }
+      }
+    },
+    "Voice Model": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stimmmodell"
+          }
+        }
+      }
+    },
+    "Voice Worker": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stimmprozess"
           }
         }
       }

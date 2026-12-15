@@ -42,11 +42,30 @@ struct SettingsView: View {
                     switch model.doctorState {
                     case .loaded(let doctor):
                         ForEach(Array(doctor.findings.enumerated()), id: \.offset) { _, finding in
-                            LabeledContent {
-                                SymairaStatusLabel(Self.label(finding), tone: Self.tone(finding))
-                            } label: {
-                                Text(finding.name)
-                                Text(finding.hint.map { "\(finding.detail)\n\($0)" } ?? finding.detail)
+                            VStack(alignment: .leading, spacing: SymairaSpacing.xSmall) {
+                                LabeledContent {
+                                    SymairaStatusLabel(Self.label(finding), tone: Self.tone(finding))
+                                        .accessibilityHidden(true)
+                                } label: {
+                                    Text(Self.title(finding.name))
+                                    Text(finding.detail)
+                                        .symairaText(.caption)
+                                        .foregroundStyle(SymairaTokens.ink2)
+                                    if let hint = Self.hint(finding) {
+                                        Text(hint)
+                                            .symairaText(.caption)
+                                            .foregroundStyle(SymairaTokens.ink3)
+                                    }
+                                }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityValue(Self.label(finding))
+                                if Self.showsOpenVoices(finding) {
+                                    HStack {
+                                        Spacer()
+                                        Button(L("Open Voices")) { model.destination = .voices }
+                                            .symairaButtonStyle(.secondary)
+                                    }
+                                }
                             }
                         }
                     case .failed(let message):
@@ -160,6 +179,33 @@ struct SettingsView: View {
 
     private var isCheckingDoctor: Bool {
         if case .loading = model.doctorState { true } else { false }
+    }
+
+    /// Localised title of a doctor finding; an unknown name keeps the tool's key.
+    static func title(_ name: String) -> String {
+        switch name {
+        case "config": L("Configuration")
+        case "engine": L("Voice Worker")
+        case "model: voice": L("Voice Model")
+        case "model: listener": L("Listener")
+        case "model: aligner": L("Aligner")
+        case "model: sound": L("Sound Model")
+        case "tool": L("Audio Tool")
+        case "voices": L("Voices")
+        case "provider": L("Provider")
+        case "llm": L("Language Model")
+        default: name
+        }
+    }
+
+    /// A shell hint is shown only where the app has no action of its own for the finding.
+    static func hint(_ finding: DoctorFinding) -> String? {
+        showsOpenVoices(finding) ? nil : finding.hint
+    }
+
+    /// An empty voice library is handled on the Voices page, not in a shell.
+    static func showsOpenVoices(_ finding: DoctorFinding) -> Bool {
+        finding.name == "voices" && finding.detail == "the voice library is empty"
     }
 
     /// A warning needs attention only when the tool says it is not optional; older tools do not say.
