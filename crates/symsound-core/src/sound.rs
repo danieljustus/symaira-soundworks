@@ -352,7 +352,8 @@ impl Limiter {
             peaks: VecDeque::with_capacity(look + 1),
             index: 0,
             look,
-            release: 10_f64.powf(-RELEASE_DB_PER_S / (20.0 * f64::from(rate))),
+            // Above 1: the gain climbs back by RELEASE_DB_PER_S once a peak has passed.
+            release: 10_f64.powf(RELEASE_DB_PER_S / (20.0 * f64::from(rate))),
             gain: 1.0,
             ceiling: 10_f64.powf(CEILING_DBFS / 20.0),
         }
@@ -718,6 +719,33 @@ mod tests {
         );
         assert!((level.lufs.unwrap() + 16.0).abs() <= 0.5, "{level:?}");
         assert!(audio.peak_dbfs() <= CEILING_DBFS + 1e-6, "{level:?}");
+    }
+
+    #[test]
+    fn the_limiter_gives_the_sound_back_after_a_peak() {
+        let rate = 48_000;
+        let mut limiter = Limiter::new(rate);
+        let mut out = Vec::new();
+        // One full-scale hit, then four seconds of a quiet, steady signal.
+        for i in 0..rate as usize * 4 {
+            let s = if i < 100 { 1.0 } else { 0.1 };
+            if let Some((left, _)) = limiter.push(s, s) {
+                out.push(left);
+            }
+        }
+        while let Some((left, _)) = limiter.finish() {
+            out.push(left);
+        }
+        // The hit is held below the ceiling, and the quiet part comes back to full level
+        // instead of fading away.
+        let ceiling = 10_f32.powf(CEILING_DBFS as f32 / 20.0);
+        assert!(out[..200].iter().all(|s| s.abs() <= ceiling + 1e-6));
+        let tail = &out[out.len() - rate as usize..];
+        assert!(
+            tail.iter().all(|s| (s - 0.1).abs() < 1e-4),
+            "tail {:?}",
+            &tail[..4]
+        );
     }
 
     #[test]
