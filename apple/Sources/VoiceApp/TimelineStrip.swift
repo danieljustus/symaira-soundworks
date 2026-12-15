@@ -277,6 +277,13 @@ private struct Playhead: View {
     }
 }
 
+/// Where the length label of a pause goes in the visible part of the track.
+struct PauseLabelPlacement: Equatable {
+    enum Position: Equatable { case inside, above }
+    var x: CGFloat
+    var position: Position
+}
+
 /// Draws the visible part of a timeline. A plain value, so drawing reads no live state.
 struct TimelineRenderer {
     let chapter: LoadedChapter
@@ -307,7 +314,8 @@ struct TimelineRenderer {
             if item.start > lastSample { break }
             switch item {
             case .segment(let segment): block(&context, segment, selected: index == selection)
-            case .pause(let pause): gap(&context, pause, index: index, selected: index == selection)
+            case .pause(let pause):
+                gap(&context, pause, index: index, selected: index == selection, viewportWidth: size.width)
             case .sound: break
             }
         }
@@ -390,7 +398,34 @@ struct TimelineRenderer {
         }
     }
 
-    private func gap(_ context: inout GraphicsContext, _ pause: PauseItem, index: Int, selected: Bool) {
+    /// Picks the centre of a pause label so that the whole number stays visible: inside the gap
+    /// when it fits there and inside the viewport, above a marked pause when the gap is too
+    /// narrow, and nowhere when the visible part cannot hold it.
+    static func pauseLabelPlacement(
+        gap: CGRect, viewportWidth: CGFloat, labelWidth: CGFloat, marked: Bool, margin: CGFloat = 3
+    ) -> PauseLabelPlacement? {
+        guard labelWidth > 0, viewportWidth > 0, gap.maxX > 0, gap.minX < viewportWidth else { return nil }
+        let half = labelWidth / 2 + margin
+        let visibleLeft = max(gap.minX, 0)
+        let visibleRight = min(gap.maxX, viewportWidth)
+        if labelWidth + margin * 2 <= gap.width {
+            let x = min(max(gap.midX, visibleLeft + half), visibleRight - half)
+            if x - half >= visibleLeft, x + half <= visibleRight {
+                return PauseLabelPlacement(x: x, position: .inside)
+            }
+        }
+        if marked {
+            let x = min(max(gap.midX, half), viewportWidth - half)
+            if x - half >= 0, x + half <= viewportWidth {
+                return PauseLabelPlacement(x: x, position: .above)
+            }
+        }
+        return nil
+    }
+
+    private func gap(
+        _ context: inout GraphicsContext, _ pause: PauseItem, index: Int, selected: Bool, viewportWidth: CGFloat
+    ) {
         let ms = dragged?.item == index ? dragged?.ms ?? pause.ms : pause.ms
         let rect = frame(start: pause.start, samples: pause.samples).insetBy(dx: 0.5, dy: 14)
         let shape = Path(roundedRect: rect, cornerRadius: 3)
@@ -409,11 +444,11 @@ struct TimelineRenderer {
                 .font(Self.font(marked ? 600 : 450, size: 10.5).monospacedDigit())
                 .foregroundStyle(marked ? SymairaTokens.ink : SymairaTokens.ink3))
         let needed = label.measure(in: CGSize(width: 200, height: 20)).width
-        if needed + 6 <= rect.width {
-            context.draw(label, at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
-        } else if marked || dragged?.item == index {
-            // Too narrow for its length: say it above the gap.
-            context.draw(label, at: CGPoint(x: rect.midX, y: rect.minY - 7), anchor: .center)
+        if let placement = Self.pauseLabelPlacement(
+            gap: rect, viewportWidth: viewportWidth, labelWidth: needed, marked: marked
+        ) {
+            let y = placement.position == .inside ? rect.midY : rect.minY - 7
+            context.draw(label, at: CGPoint(x: placement.x, y: y), anchor: .center)
         }
     }
 

@@ -463,12 +463,16 @@ struct ExportSheet: View {
                 Text(L("Cover"))
                 Text(coverDescription)
             }
-            TextField(text: $narrator, prompt: Text(L("Name"))) {
+            LabeledContent {
+                TextField(L("Narrator"), text: $narrator, prompt: Text(L("Name")))
+                    .labelsHidden()
+                    .frame(width: 280)
+                    .onSubmit { Task { await model.setNarrator(narrator) } }
+                    .accessibilityLabel(L("Narrator"))
+            } label: {
                 Text(L("Narrator"))
                 Text(L("Shown as album artist and composer."))
             }
-            .onSubmit { Task { await model.setNarrator(narrator) } }
-            .accessibilityLabel(L("Narrator"))
         } header: {
             Text(L("Book"))
         } footer: {

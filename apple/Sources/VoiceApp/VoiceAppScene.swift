@@ -13,7 +13,7 @@ public struct VoiceAppScene: Scene {
         Window(L("Symaira Soundworks"), id: "main") {
             MainView()
                 .environment(model)
-                .frame(minWidth: 1000, minHeight: 640)
+                .frame(minWidth: 1000, minHeight: 840)
                 .onAppear { appearance.apply() }
                 .onChange(of: appearance) { _, new in new.apply() }
                 // Text typed in the last moment before quitting is saved, not lost.
@@ -22,7 +22,7 @@ public struct VoiceAppScene: Scene {
                 }
         }
         .symairaWorkspaceWindow()
-        .defaultSize(width: 1320, height: 860)
+        .defaultSize(width: 1320, height: 900)
         .commands {
             SymairaCommands(
                 destinations: Destination.allCases.map { (value: $0, label: $0.label) }, selection: $model.destination)

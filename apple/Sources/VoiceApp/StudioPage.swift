@@ -305,6 +305,7 @@ private struct Workbench: View {
                     Inspector(chapter: chapter, voices: info.project.voices)
                         .frame(width: 320)
                 }
+                .frame(minHeight: 240, alignment: .top)
             } else {
                 ProgressView(L("Reading chapter…"))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

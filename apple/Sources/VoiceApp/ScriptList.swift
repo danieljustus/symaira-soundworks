@@ -2,6 +2,27 @@ import SwiftUI
 import SymairaTheme
 import VoiceKit
 
+/// Texts of a script row: the length as a duration, not a position, and what VoiceOver reads
+/// after the sentence itself.
+enum ScriptRowText {
+    static func statusText(_ status: Status) -> String {
+        switch status {
+        case .ok: L("Rendered")
+        case .review: L("Review")
+        case .bad: L("Differs")
+        case .missing: L("Not rendered")
+        }
+    }
+
+    static func length(seconds: Double) -> String {
+        String(format: L("%.1f s"), locale: .current, max(0, seconds))
+    }
+
+    static func accessibilityValue(status: Status, seconds: Double) -> String {
+        "\(statusText(status)), \(length(seconds: seconds))"
+    }
+}
+
 /// The script of a chapter as rows: every sentence with its speaker and direction, and every
 /// pause between them with its length. The finder narrows the rows to what is being looked for.
 struct ScriptList: View {
@@ -157,7 +178,7 @@ private struct SegmentRow: View {
                     }
                 }
                 Spacer(minLength: SymairaSpacing.small)
-                Text(segment.status == .missing ? "" : Clock.text(seconds: seconds, tenths: true))
+                Text(segment.status == .missing ? "" : ScriptRowText.length(seconds: seconds))
                     .font(SymairaTypography.caption.monospacedDigit())
                     .foregroundStyle(SymairaTokens.ink3)
             }
@@ -166,6 +187,7 @@ private struct SegmentRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(L("Sentence %d, %@: %@", segment.index, segment.voice, segment.text))
+        .accessibilityValue(ScriptRowText.accessibilityValue(status: segment.status, seconds: seconds))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
