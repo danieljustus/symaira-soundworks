@@ -113,6 +113,33 @@ fn clean_does_not_remove_files_behind_a_linked_clip_store() {
 }
 
 #[test]
+fn clean_refuses_a_linked_workspace_however_its_path_is_spelled() {
+    for spelling in ["", "/", "/.", "/..", "/clips/.."] {
+        let folder = Folder::new();
+        let clips = folder.outside.join("clips");
+        std::fs::create_dir_all(&clips).unwrap();
+        let clip = clips.join("0123456789abcdef.wav");
+        std::fs::write(&clip, "kept\n").unwrap();
+        let linked = folder.project.join("planted.symsound");
+        symlink(&folder.outside, &linked).unwrap();
+        let mut work = linked.into_os_string();
+        work.push(spelling);
+        let out = folder.run(
+            &[
+                "clean".as_ref(),
+                folder.script().as_os_str(),
+                "--work".as_ref(),
+                work.as_os_str(),
+                "--yes".as_ref(),
+            ],
+            None,
+        );
+        assert!(!out.status.success(), "--work {work:?} was accepted");
+        assert!(kept(&clip), "clean removed a file behind --work {work:?}");
+    }
+}
+
+#[test]
 fn a_saved_script_does_not_write_through_a_planted_partial_file() {
     let folder = Folder::new();
     let notes = folder.keep("notes.txt");

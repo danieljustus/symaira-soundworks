@@ -15,7 +15,7 @@
 //! Deleting the workspace loses nothing but computing time.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -64,10 +64,13 @@ impl Workspace {
         }
     }
 
+    /// A workspace at `root`, spelled without `.` parts and a trailing separator: looking at
+    /// `link/` or `link/.` follows the link, so [`Workspace::check`] would see the folder behind
+    /// it instead of the link itself. A `..` after a name stays and is refused by the check.
     #[must_use]
     pub fn at(root: &Path) -> Self {
         Self {
-            root: root.to_owned(),
+            root: root.components().collect(),
         }
     }
 
@@ -102,6 +105,19 @@ impl Workspace {
                 }
             }
             Ok(())
+        }
+        // `name/..` goes to the parent of whatever `name` is, a link's target included, so the
+        // folder it means cannot be told from the letters. Only leading `..` parts are clear.
+        let parts = self.root.components();
+        if parts
+            .skip_while(|part| matches!(part, Component::ParentDir))
+            .any(|part| part == Component::ParentDir)
+        {
+            return Err(Error::Other(format!(
+                "{}: a workspace path must not go back up with `..` after a folder name. \
+                 Give the workspace folder itself.",
+                self.root.display()
+            )));
         }
         match std::fs::symlink_metadata(&self.root) {
             Ok(meta) if meta.file_type().is_symlink() => Err(refuse(&self.root)),
@@ -1710,6 +1726,29 @@ pub(crate) mod tests {
         let linked = dir.path().join("linked.symsound");
         std::os::unix::fs::symlink(ws.root(), &linked).unwrap();
         assert!(Workspace::at(&linked).check().is_err());
+        for spelling in ["/", "/."] {
+            let mut path = linked.clone().into_os_string();
+            path.push(spelling);
+            let ws = Workspace::at(Path::new(&path));
+            assert_eq!(ws.root(), linked);
+            assert!(ws.check().is_err(), "{spelling}");
+        }
+        for spelling in ["/..", "/chapters/..", "/./chapters/../"] {
+            let mut path = linked.clone().into_os_string();
+            path.push(spelling);
+            let message = Workspace::at(Path::new(&path))
+                .check()
+                .unwrap_err()
+                .to_string();
+            assert!(message.contains("`..`"), "{spelling}: {message}");
+        }
+        let plain = Workspace::at(&ws.root().join("chapters").join(".."));
+        assert!(
+            plain.check().is_err(),
+            "`..` after a plain folder is refused as well"
+        );
+        assert_eq!(Workspace::at(Path::new("../w/")).root(), Path::new("../w"));
+        assert!(Workspace::at(Path::new("../../w")).check().is_ok());
     }
 
     #[test]
