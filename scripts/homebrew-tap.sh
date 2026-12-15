@@ -125,7 +125,11 @@ echo "wrote $tap/Formula/symsound.rb and $tap/Casks/symsoundworks.rb for $versio
 [ "$publish" = 1 ] || exit 0
 
 git -C "$tap" add Formula/symsound.rb Casks/symsoundworks.rb
-git -C "$tap" commit -q -m "symsound and symsoundworks $version"
+# The fresh clone has no identity of its own: commit as this repository does, not as the global one.
+here=$(dirname "$0")
+git -C "$tap" -c user.name="$(git -C "$here" config user.name)" \
+    -c user.email="$(git -C "$here" config user.email)" \
+    commit -q -m "symsound and symsoundworks $version"
 git -C "$tap" push -q -u origin "symsound-$version"
 url=$(cd "$tap" && gh pr create --repo "$tap_repo" --head "symsound-$version" \
     --title "symsound and symsoundworks $version" \
