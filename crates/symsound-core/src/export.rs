@@ -341,6 +341,7 @@ fn encode(
     std::fs::write(&meta_path, meta).map_err(|e| Error::io(&meta_path, e))?;
 
     let partial = out.with_extension(format!("partial.{}", options.format.extension()));
+    audio::clear(&partial)?;
     let mut args: Vec<OsString> = ["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i"]
         .map(OsString::from)
         .to_vec();
@@ -416,11 +417,13 @@ fn encode_native(
         .finalize()
         .map_err(|e| Error::audio(&joined, e.to_string()))?;
     if options.format == Format::Wav {
-        return std::fs::copy(&joined, out)
-            .map(|_| ())
-            .map_err(|e| Error::io(out, e));
+        let partial = audio::partial_path(out);
+        audio::clear(&partial)?;
+        std::fs::copy(&joined, &partial).map_err(|e| Error::io(out, e))?;
+        return std::fs::rename(&partial, out).map_err(|e| Error::io(out, e));
     }
     let partial = out.with_extension("partial.m4a");
+    audio::clear(&partial)?;
     let bitrate = (options.bitrate * 1000).to_string();
     audio::run(
         "/usr/bin/afconvert",

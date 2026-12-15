@@ -268,18 +268,35 @@ private func makeChecker(payload: Data = releaseJSON(), statusCode: Int = 200) -
     #expect(model.installedAppURL == nil)
 }
 
-@Test func cosignVerifierUsesVerifyBlobSubcommandAndExpectedAssetNames() {
-    let verifier = SoundworksCosignVerifier()
-    #expect(verifier.artifactFileName(tag: "v0.4.0", suffix: "sig") == "symaira-soundworks_0.4.0_checksums.txt.sig")
-    #expect(verifier.artifactFileName(tag: "v0.4.0", suffix: "pem") == "symaira-soundworks_0.4.0_checksums.txt.pem")
-    let args = verifier.verifyBlobArguments(
-        contentPath: "/tmp/checksums.txt",
-        signaturePath: "/tmp/checksums.txt.sig",
-        certificatePath: "/tmp/checksums.txt.pem"
-    )
-    #expect(args.first == "verify-blob")
-    #expect(args.contains("--certificate"))
-    #expect(args.contains("--signature"))
-    #expect(args.contains("--certificate-oidc-issuer"))
-    #expect(args.last == "/tmp/checksums.txt")
+@Test func cosignVerifierUsesCoreKitWithTheReleaseAssetNamesAndAStrictSigner() {
+    let verifier = SoundworksUpdatePolicy.cosignVerifier()
+    #expect(verifier.repo == "danieljustus/symaira-soundworks")
+    #expect(verifier.identityRegexp == SoundworksUpdatePolicy.signerIdentityRegexp)
+    #expect(verifier.fallbackSearchDirectories.contains("/opt/homebrew/bin"))
+    let config = CosignConfig(repo: verifier.repo, binaryName: verifier.binaryName, verifier: verifier)
+    #expect(config.signatureFileName(tag: "v0.4.0") == "symaira-soundworks_0.4.0_checksums.txt.sig")
+    #expect(config.certificateFileName(tag: "v0.4.0") == "symaira-soundworks_0.4.0_checksums.txt.pem")
+}
+
+@Test func signerIdentityAcceptsOnlyTheReleaseWorkflowAtAVersionTag() throws {
+    let regex = try NSRegularExpression(pattern: SoundworksUpdatePolicy.signerIdentityRegexp)
+    func accepts(_ identity: String) -> Bool {
+        regex.firstMatch(in: identity, range: NSRange(identity.startIndex..., in: identity)) != nil
+    }
+    let workflow = "https://github.com/danieljustus/symaira-soundworks/.github/workflows/release.yml"
+    #expect(accepts(workflow + "@refs/tags/v0.5.0"))
+    #expect(!accepts(workflow + "@refs/heads/main"))
+    #expect(!accepts(workflow + "@refs/tags/v0.5.0-rc1"))
+    #expect(!accepts("https://github.com/someone/symaira-soundworks/.github/workflows/release.yml@refs/tags/v0.5.0"))
+    #expect(!accepts("https://github.com/danieljustus/symaira-soundworks/.github/workflows/ci.yml@refs/tags/v0.5.0"))
+    #expect(!accepts("x" + workflow + "@refs/tags/v0.5.0"))
+}
+
+@MainActor
+@Test func aTimeoutSaysWhatToDoWithoutShowingTheCommand() {
+    let cosign = UpdateModel.describe(.subprocessTimeout("cosign verify-blob --certificate /tmp/x/certificate.pem"))
+    #expect(cosign == L("The release signature could not be verified. Check that cosign is installed or download from GitHub."))
+    let copy = UpdateModel.describe(.subprocessTimeout("ditto /tmp/x/Symaira Soundworks.app"))
+    #expect(copy == L("The update took too long and was stopped. Try again or download the release from GitHub."))
+    #expect(!copy.contains("/tmp"))
 }

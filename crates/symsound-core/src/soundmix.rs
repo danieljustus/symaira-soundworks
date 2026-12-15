@@ -100,6 +100,7 @@ pub fn mixdown(
     let mut reader =
         hound::WavReader::open(speech).map_err(|e| Error::audio(speech, e.to_string()))?;
     let partial = crate::audio::partial_path(out);
+    crate::audio::clear(&partial)?;
     let spec = hound::WavSpec {
         channels: 2,
         sample_rate: SAMPLE_RATE,

@@ -109,6 +109,7 @@ pub fn read_stereo(path: &Path) -> Result<Stereo> {
 /// Returns an error when the file cannot be written.
 pub fn write_stereo(path: &Path, audio: &Stereo) -> Result<()> {
     let partial = audio::partial_path(path);
+    audio::clear(&partial)?;
     let spec = hound::WavSpec {
         channels: 2,
         sample_rate: audio.rate,
@@ -509,6 +510,7 @@ pub fn write(audio: &Stereo, out: &Path) -> Result<()> {
         "partial.{}",
         if format == Format::M4a { "m4a" } else { "mp3" }
     ));
+    audio::clear(&partial)?;
     let result = match format {
         Format::M4a => audio::run(
             "/usr/bin/afconvert",
@@ -551,6 +553,7 @@ pub fn write(audio: &Stereo, out: &Path) -> Result<()> {
 /// Returns an error when the conversion fails.
 pub fn convert(input: &Path, output: &Path, rate: u32) -> Result<()> {
     let partial = audio::partial_path(output);
+    audio::clear(&partial)?;
     let format = format!("LEF32@{rate}");
     audio::run(
         "/usr/bin/afconvert",

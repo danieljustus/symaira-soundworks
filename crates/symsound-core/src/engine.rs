@@ -101,6 +101,7 @@ impl EngineClient {
                 if let Some(dir) = log.parent() {
                     std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
                 }
+                crate::audio::clear(log)?;
                 Stdio::from(std::fs::File::create(log).map_err(|e| Error::io(log, e))?)
             }
             None => Stdio::null(),

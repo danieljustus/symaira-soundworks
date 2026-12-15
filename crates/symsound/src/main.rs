@@ -20,7 +20,7 @@ use symsound_core::render::{self, Event, Project, RenderOptions, Status, Workspa
 use symsound_core::script::{self, Emphasis, Script};
 use symsound_core::synth::Studio;
 use symsound_core::voice::{self, VoiceBook, VoiceDef};
-use symsound_core::{Error, edit, import};
+use symsound_core::{Error, audio, edit, import};
 
 /// `println!` that ends the program quietly when nobody reads any more
 /// (`symsound check book.voice.md | head`) instead of panicking.
@@ -545,6 +545,7 @@ fn load_source(
     let config = Config::load()?;
     let script = script::parse(&source)?;
     let ws = work.map_or_else(|| Workspace::for_script(path), Workspace::at);
+    ws.check()?;
     let takes = ws.takes()?;
     let dir = path
         .parent()
@@ -1266,7 +1267,7 @@ fn import_cmd(args: &ImportArgs, json: bool) -> CliResult<()> {
         .or_else(|| Config::load().ok().and_then(|c| c.defaults.voice));
     let text = imported.script(voice.as_deref());
     let parsed = script::parse(&text)?;
-    std::fs::write(&out, &text).map_err(|e| Error::io(&out, e))?;
+    audio::write_file(&out, &text)?;
     let paragraphs = parsed
         .blocks
         .iter()
@@ -1428,7 +1429,7 @@ fn new_cmd(args: &NewArgs, json: bool) -> CliResult<()> {
     if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
     }
-    std::fs::write(out, &text).map_err(|e| Error::io(out, e))?;
+    audio::write_file(out, &text)?;
     let paragraphs = parsed
         .blocks
         .iter()
@@ -1497,7 +1498,7 @@ fn prepare_cmd(args: &PrepareArgs, json: bool) -> CliResult<()> {
                 .with_file_name(format!("{stem}.prepared.voice.md"))
         })
     };
-    std::fs::write(&out, &text).map_err(|e| Error::io(&out, e))?;
+    audio::write_file(&out, &text)?;
     if json {
         let passes: Vec<Value> = reports
             .iter()
@@ -1714,9 +1715,7 @@ fn edit_cmd(args: &EditArgs, json: bool) -> CliResult<()> {
 fn write_edit(path: &Path, source: &str, edited: &str, json: bool) -> CliResult<()> {
     let changed = edited != source;
     if changed {
-        let partial = path.with_extension("md.partial");
-        std::fs::write(&partial, edited).map_err(|e| Error::io(&partial, e))?;
-        std::fs::rename(&partial, path).map_err(|e| Error::io(path, e))?;
+        audio::write_file(path, edited)?;
     }
     if json {
         print_json(&json!({"result": "edited", "script": absolute(path), "changed": changed}));

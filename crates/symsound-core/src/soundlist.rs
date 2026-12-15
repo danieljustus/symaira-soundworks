@@ -406,6 +406,7 @@ pub fn render(
     on_event: &mut dyn FnMut(&ListEvent),
 ) -> Result<Outcome> {
     let ws = Workspace::for_script(list_path);
+    ws.check()?;
     let store = ws.root().join("sounds");
     std::fs::create_dir_all(&store).map_err(|e| Error::io(&store, e))?;
     std::fs::create_dir_all(out).map_err(|e| Error::io(out, e))?;
@@ -552,9 +553,7 @@ pub fn render(
         files: files.clone(),
     };
     let text = serde_json::to_string_pretty(&manifest).map_err(|e| Error::Other(e.to_string()))?;
-    let partial = manifest_path.with_extension("json.partial");
-    std::fs::write(&partial, text + "\n").map_err(|e| Error::io(&partial, e))?;
-    std::fs::rename(&partial, &manifest_path).map_err(|e| Error::io(&manifest_path, e))?;
+    crate::audio::write_file(&manifest_path, text + "\n")?;
     Ok(Outcome {
         out: out.to_owned(),
         manifest: manifest_path,

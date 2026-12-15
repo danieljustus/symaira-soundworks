@@ -1427,6 +1427,7 @@ dependencies = [
  "serde_json",
  "symaira-core-version",
  "symsound-core",
+ "tempfile",
  "toml",
 ]
 

@@ -286,8 +286,7 @@ fn length_notes(length: f64, notes: &mut Vec<String>) {
 
 fn write_draft(dir: &Path, def: &VoiceDef) -> CliResult<()> {
     let text = toml::to_string_pretty(def).map_err(|e| other(e.to_string()))?;
-    let path = dir.join("voice.toml");
-    std::fs::write(&path, text).map_err(|e| Error::io(&path, e))?;
+    audio::write_file(&dir.join("voice.toml"), text)?;
     // Prove the draft resolves before reporting it.
     voice::resolve("draft", def, dir, &Config::load()?)?;
     Ok(())

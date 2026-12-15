@@ -105,198 +105,17 @@ enum SoundworksUpdatePolicy {
     }
 }
 
-/// Keyless Cosign verifier for `checksums.txt` using `cosign verify-blob`.
-///
-/// ponytail: CoreKit's `CosignCLIVerifier` looks for cosign only in the process `PATH`, which has
-/// no Homebrew folder in an app started from the Finder (danieljustus/symaira-corekit#547); v0.29.0
-/// also omits `verify-blob` (#538, fixed in v0.30.0). Drop this wrapper once Soundworks pins a
-/// CoreKit release with #547 fixed.
-struct SoundworksCosignVerifier: CosignVerifier, Sendable {
-    let repo: String
-    let binaryName: String
-    let downloadBaseURL: String
-    let identityRegexp: String
-    private let httpClient: UpdateHTTPClient
-    private let searchDirs: [String]
-    private let timeoutSeconds: TimeInterval
+extension SoundworksUpdatePolicy {
+    /// The only signer accepted for `checksums.txt`: this repository's release workflow at a plain
+    /// version tag. Stricter than CoreKit's default (`@refs/tags/v.*`, unanchored), so a
+    /// certificate from a branch, a pre-release-style tag or another workflow is refused.
+    static let signerIdentityRegexp =
+        #"^(?i)https://github\.com/danieljustus/symaira-soundworks/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$"#
 
-    static let oidcIssuer = "https://token.actions.githubusercontent.com"
-    static let maxStderrBytes = 64 * 1024
-
-    init(
-        repo: String = "\(SoundworksUpdatePolicy.owner)/\(SoundworksUpdatePolicy.repo)",
-        binaryName: String = SoundworksUpdatePolicy.binaryName,
-        downloadBaseURL: String = "",
-        identityRegexp: String = "",
-        httpClient: UpdateHTTPClient = URLSession.shared,
-        searchDirs: [String]? = nil,
-        timeoutSeconds: TimeInterval = 30
-    ) {
-        self.repo = repo
-        self.binaryName = binaryName
-        self.downloadBaseURL = downloadBaseURL
-        self.identityRegexp = identityRegexp
-        self.httpClient = httpClient
-        self.searchDirs = searchDirs ?? Self.defaultSearchDirs()
-        self.timeoutSeconds = timeoutSeconds
-    }
-
-    static func defaultSearchDirs(
-        environment: [String: String] = ProcessInfo.processInfo.environment,
-        home: String = NSHomeDirectory()
-    ) -> [String] {
-        var dirs = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
-        for extra in ["/opt/homebrew/bin", "/usr/local/bin", home + "/.local/bin"] where !dirs.contains(extra) {
-            dirs.append(extra)
-        }
-        return dirs
-    }
-
-    var resolvedIdentityRegexp: String {
-        if !identityRegexp.isEmpty { return identityRegexp }
-        return #"^(?i)https://github\.com/\#(repo)/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$"#
-    }
-
-    var resolvedDownloadBaseURL: String {
-        if !downloadBaseURL.isEmpty { return downloadBaseURL }
-        return "https://github.com/\(repo)/releases/download"
-    }
-
-    func artifactFileName(tag: String, suffix: String) -> String {
-        let version = SoundworksUpdatePolicy.displayVersion(fromTag: tag)
-        return "\(binaryName)_\(version)_checksums.txt.\(suffix)"
-    }
-
-    func fetchSignature(tag: String) async throws -> Data {
-        try await fetchArtifact(tag: tag, suffix: "sig", label: "signature")
-    }
-
-    func fetchCertificate(tag: String) async throws -> Data {
-        try await fetchArtifact(tag: tag, suffix: "pem", label: "certificate")
-    }
-
-    func verifyBlobArguments(contentPath: String, signaturePath: String, certificatePath: String) -> [String] {
-        [
-            "verify-blob",
-            "--certificate", certificatePath,
-            "--signature", signaturePath,
-            "--certificate-identity-regexp", resolvedIdentityRegexp,
-            "--certificate-oidc-issuer", Self.oidcIssuer,
-            contentPath,
-        ]
-    }
-
-    func verifySignature(content: Data, signature: Data, certificate: Data) async throws {
-        guard let cosignURL = searchDirs.lazy
-            .map({ URL(fileURLWithPath: $0).appendingPathComponent("cosign") })
-            .first(where: { FileManager.default.isExecutableFile(atPath: $0.path) })
-        else {
-            throw UpdateApplierError.cosignVerificationFailed(
-                "cosign CLI not found in \(searchDirs.joined(separator: ":"))"
-            )
-        }
-
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("soundworks-cosign-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: tempDir) }
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-
-        let contentPath = tempDir.appendingPathComponent("checksums.txt").path
-        let sigPath = tempDir.appendingPathComponent("checksums.txt.sig").path
-        let certPath = tempDir.appendingPathComponent("checksums.txt.pem").path
-        try content.write(to: URL(fileURLWithPath: contentPath))
-        try signature.write(to: URL(fileURLWithPath: sigPath))
-        try certificate.write(to: URL(fileURLWithPath: certPath))
-
-        let args = verifyBlobArguments(contentPath: contentPath, signaturePath: sigPath, certificatePath: certPath)
-        let result = try await runProcess(executable: cosignURL, arguments: args)
-        if result.timedOut {
-            throw UpdateApplierError.cosignVerificationFailed("cosign verify-blob timed out")
-        }
-        guard result.exitCode == 0 else {
-            let stderr = String(decoding: result.stderr, as: UTF8.self)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            throw UpdateApplierError.cosignVerificationFailedDiagnostic(stderr)
-        }
-    }
-
-    private func fetchArtifact(tag: String, suffix: String, label: String) async throws -> Data {
-        let version = SoundworksUpdatePolicy.displayVersion(fromTag: tag)
-        guard !version.isEmpty else {
-            throw UpdateApplierError.cosignVerificationFailed("Version must not be empty")
-        }
-        let urlString = "\(resolvedDownloadBaseURL)/v\(version)/\(artifactFileName(tag: tag, suffix: suffix))"
-        guard let url = URL(string: urlString), url.scheme == "https" else {
-            throw UpdateApplierError.cosignVerificationFailed("Cosign \(label) URL must use HTTPS")
-        }
-        var request = URLRequest(url: url, timeoutInterval: 30)
-        request.httpMethod = "GET"
-        let (data, response) = try await httpClient.data(for: request)
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw UpdateApplierError.cosignVerificationFailed("Fetch cosign \(label): HTTP \(http.statusCode)")
-        }
-        return data
-    }
-
-    private func runProcess(
-        executable: URL,
-        arguments: [String]
-    ) async throws -> (exitCode: Int32, stderr: Data, timedOut: Bool) {
-        let timeout = timeoutSeconds
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let process = Process()
-                process.executableURL = executable
-                process.arguments = arguments
-                process.standardOutput = FileHandle.nullDevice
-                let stderrPipe = Pipe()
-                process.standardError = stderrPipe
-
-                final class State: @unchecked Sendable {
-                    let lock = NSLock()
-                    var timedOut = false
-                }
-                let state = State()
-
-                let timer = DispatchWorkItem {
-                    state.lock.withLock { state.timedOut = true }
-                    if process.isRunning {
-                        process.terminate()
-                        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) {
-                            if process.isRunning {
-                                kill(process.processIdentifier, SIGKILL)
-                            }
-                        }
-                    }
-                }
-
-                do {
-                    try process.run()
-                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: timer)
-                    let stderr = Self.readBounded(from: stderrPipe.fileHandleForReading, limit: Self.maxStderrBytes)
-                    process.waitUntilExit()
-                    timer.cancel()
-                    let timedOut = state.lock.withLock { state.timedOut }
-                    continuation.resume(returning: (process.terminationStatus, stderr, timedOut))
-                } catch {
-                    timer.cancel()
-                    continuation.resume(throwing: error)
-                }
-            }
-        }
-    }
-
-    private static func readBounded(from handle: FileHandle, limit: Int) -> Data {
-        var collected = Data()
-        while true {
-            guard let chunk = try? handle.read(upToCount: 4096), !chunk.isEmpty else { break }
-            let remaining = limit - collected.count
-            if remaining > 0 {
-                collected.append(chunk.prefix(remaining))
-            }
-        }
-        try? handle.close()
-        return collected
+    /// Keyless Cosign verification of `checksums.txt` with `cosign verify-blob`. CoreKit finds a
+    /// Homebrew or per-user `cosign` in an app started from the Finder (since v0.31.3).
+    static func cosignVerifier() -> CosignCLIVerifier {
+        CosignCLIVerifier(repo: "\(owner)/\(repo)", binaryName: binaryName, identityRegexp: signerIdentityRegexp)
     }
 }
 
@@ -450,7 +269,7 @@ public final class UpdateModel {
         let cosign = CosignConfig(
             repo: "\(SoundworksUpdatePolicy.owner)/\(SoundworksUpdatePolicy.repo)",
             binaryName: SoundworksUpdatePolicy.binaryName,
-            verifier: SoundworksCosignVerifier()
+            verifier: SoundworksUpdatePolicy.cosignVerifier()
         )
         let applier = UpdateApplier(
             os: "soundworks",
@@ -487,6 +306,12 @@ public final class UpdateModel {
             L("The downloaded disk image does not match its published checksum.")
         case .cosignVerificationFailed, .cosignVerificationFailedDiagnostic:
             L("The release signature could not be verified. Check that cosign is installed or download from GitHub.")
+        // The command of a timeout starts with the tool's name; the whole line holds temporary
+        // paths, so it is not shown.
+        case .subprocessTimeout(let command) where command.hasPrefix("cosign "):
+            L("The release signature could not be verified. Check that cosign is installed or download from GitHub.")
+        case .subprocessTimeout:
+            L("The update took too long and was stopped. Try again or download the release from GitHub.")
         case .applicationsNotWritable:
             L("The Applications folder is not writable for this account.")
         case .unsupportedInstallMethod(.homebrew, _):

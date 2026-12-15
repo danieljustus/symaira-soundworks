@@ -15,7 +15,9 @@ answer within a few days, and details stay private until a fixed release is out.
 - `symsound`, the model worker and the app, built from this repository or taken from a release
   disk image.
 - Files the tool reads from elsewhere: voice files (`.symvoice`), documents passed to `import`,
-  sound lists. A crafted file must not write outside the voice library or the output folder.
+  sound lists, and script folders with their workspace (`<name>.symsound/`). A crafted file or
+  folder must not write or remove anything outside the voice library or the output folder; a
+  workspace that holds a link is refused.
 - Keys: the configuration holds only references to secrets (Keychain, environment variable,
   secret store), never a key itself. A path that leaks a key into a file, a log or a clip is a
   vulnerability.
