@@ -1,5 +1,8 @@
 # Symaira Soundworks
 
+> [!IMPORTANT]
+> **Archived on 21 December 2026.** Development moved into the Symaira monorepo (folder `soundworks/`). This repository stays readable for its history, tags and releases. Open issues were transferred.
+
 [![CI](https://github.com/danieljustus/symaira-soundworks/actions/workflows/ci.yml/badge.svg)](https://github.com/danieljustus/symaira-soundworks/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/danieljustus/symaira-soundworks)](https://github.com/danieljustus/symaira-soundworks/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
